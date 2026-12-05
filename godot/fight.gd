@@ -36,6 +36,9 @@ var enemy_energy := 100.0
 var ai_enabled := true
 var ai_wait := 1.0
 var enemy_hit := false
+var sound_bank := {}
+var step_clock := 0.0
+var breath_clock := 0.0
 var clinch := false
 var clinch_time := 0.0
 var clinch_cooldown := 0.0
@@ -56,6 +59,7 @@ var calibrated := false
 var stance := 1
 var opponent_stance := 1
 func _ready():
+	init_sounds()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
 	stance = int(cfg.get_value("boxing","stance",1))
@@ -157,6 +161,7 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	update_sounds(delta)
 	update_clinch(delta)
 	update_player_hands(delta)
 	update_enemy(delta)
@@ -370,6 +375,7 @@ func register_hit(hand: int):
 		damage *= 0.55
 	health = maxf(0.0, health - damage)
 	reaction = 1.0
+	play_sound("body" if body_shot[hand] else "hit", -5.0, boxer.global_position)
 	Input.vibrate_handheld(60)
 	if health <= 0.0:
 		knocked_down = true
@@ -395,6 +401,7 @@ func update_enemy(delta: float):
 			enemy_hit = true
 			if distance < 1.35 and absf(camera.rotation.z) < 0.11:
 				player_health = maxf(0.0, player_health - (5.0 + enemy_energy * 0.035))
+				play_sound("hit", -2.0, camera.global_position)
 				Input.vibrate_handheld(90)
 				if player_health <= 0.0:
 					player_down = true
@@ -534,6 +541,7 @@ func toggle_clinch():
 	stop_gait()
 	if animator != null:
 		animator.pause()
+	play_sound("shuffle", -8.0, boxer.global_position)
 	Input.vibrate_handheld(45)
 func update_clinch(delta: float):
 	clinch_cooldown = maxf(0.0,clinch_cooldown - delta)
@@ -630,6 +638,7 @@ func begin_fall(hand: int):
 	if hooks[hand]:
 		direction = (direction * 0.35 + camera.global_transform.basis.x * (1.0 if hand == 0 else -1.0)).normalized()
 	fall_body.apply_central_impulse(direction * 65.0)
+	play_sound("body", -3.0, fall_origin)
 	fall_body.apply_torque_impulse(Vector3.UP.cross(direction) * 55.0)
 func end_fall():
 	if not is_instance_valid(fall_body):
@@ -665,3 +674,52 @@ func update_limp_pose(delta: float):
 		var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 		var target := rest * Quaternion(Vector3.RIGHT,angle)
 		skeleton.set_bone_pose_rotation(i,initial.slerp(target,blend))
+
+func init_sounds():
+	for kind in ["hit","body","shuffle","breath"]:
+		var duration := 0.16 if kind == "hit" else (0.25 if kind == "body" else (0.19 if kind == "shuffle" else 0.65))
+		var count := int(duration * 22050.0)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var filtered := 0.0
+		for i in range(count):
+			var t := float(i) / 22050.0
+			var noise := randf_range(-1.0,1.0)
+			filtered = lerpf(filtered,noise,0.12 if kind == "body" else 0.35)
+			var envelope := exp(-t * 22.0)
+			var sample := 0.0
+			match kind:
+				"hit": sample = (noise * 0.45 + sin(TAU * 110.0 * t) * 0.55) * envelope
+				"body": sample = (filtered * 0.6 + sin(TAU * 65.0 * t) * 0.4) * envelope
+				"shuffle": sample = filtered * sin(PI * t / duration) * 0.55
+				"breath": sample = filtered * pow(sin(PI * t / duration),2.0) * 0.4
+			data.encode_s16(i * 2,int(clampf(sample,-1.0,1.0) * 28000.0))
+		var stream := AudioStreamWAV.new()
+		stream.format = AudioStreamWAV.FORMAT_16_BITS
+		stream.mix_rate = 22050
+		stream.data = data
+		sound_bank[kind] = stream
+func play_sound(kind: String, volume: float, location: Vector3):
+	if not sound_bank.has(kind):
+		return
+	var source := AudioStreamPlayer3D.new()
+	source.stream = sound_bank[kind]
+	source.volume_db = volume
+	source.pitch_scale = randf_range(0.9,1.1)
+	source.max_distance = 12.0
+	add_child(source)
+	source.global_position = location
+	source.finished.connect(source.queue_free)
+	source.play()
+func update_sounds(delta: float):
+	if finished:
+		return
+	step_clock -= delta
+	breath_clock -= delta
+	var speed := maxf(enemy_velocity.length(),player_velocity.length())
+	if speed > 0.12 and step_clock <= 0.0 and not player_down and not knocked_down and not clinch:
+		step_clock = clampf(0.5 / speed,0.35,0.85)
+		play_sound("shuffle",-13.0,boxer.global_position if is_instance_valid(boxer) and enemy_velocity.length() > player_velocity.length() else camera.global_position)
+	if breath_clock <= 0.0 and is_instance_valid(camera):
+		breath_clock = lerpf(0.9,3.0,stamina / 100.0)
+		play_sound("breath",lerpf(-9.0,-25.0,stamina / 100.0),camera.global_position)
