@@ -1,0 +1,13 @@
+config_version=5
+[application]
+config/name="DOOOONNNG!"
+run/main_scene="res://menu.tscn"
+config/icon="res://icon.svg"
+[display]
+window/size/viewport_width=720
+window/size/viewport_height=1560
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
