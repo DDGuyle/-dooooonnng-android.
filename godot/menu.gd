@@ -36,14 +36,13 @@ func _ready():
 	cfg.load("user://settings.cfg")
 	stance = int(cfg.get_value("boxing","stance",1))
 	opponent = int(cfg.get_value("boxing","opponent",0))
-	add_choice(col,"Твоя стойка",["Правша — левая рука впереди","Левша — правая рука впереди"],0 if stance == 1 else 1,func(i): stance = 1 if i == 0 else -1; save_settings())
-	add_choice(col,"Стойка противника",["Случайная","Правша","Левша"],opponent,func(i): opponent = i; save_settings())
+	add_choice(col,"Твоя стойка",["Правша — левая рука впереди","Левша — правая рука впереди"],0 if stance == 1 else 1,_select_stance)
+	add_choice(col,"Стойка противника",["Случайная","Правша","Левша"],opponent,_select_opponent)
 	var play = Button.new()
 	play.text = "НА РИНГ"
 	play.custom_minimum_size.y = 90
 	col.add_child(play)
-	play.pressed.connect(func(): if ResourceLoader.exists("res://fight.tscn"): get_tree().change_scene_to_file("res://fight.tscn")
-		else: status.text = "Боевая сцена ещё не подключена.")
+	play.pressed.connect(_start_fight)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -66,3 +65,13 @@ func save_settings():
 	cfg.set_value("boxing","stance",stance)
 	cfg.set_value("boxing","opponent",opponent)
 	cfg.save("user://settings.cfg")
+
+func _start_fight():
+	get_tree().change_scene_to_file("res://fight.tscn")
+
+func _select_stance(i: int):
+	stance = 1 if i == 0 else -1
+	save_settings()
+func _select_opponent(i: int):
+	opponent = i
+	save_settings()
