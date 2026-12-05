@@ -37,6 +37,9 @@ var ai_enabled := true
 var ai_wait := 1.0
 var enemy_hit := false
 var sound_bank := {}
+var crowd: Array[Node3D] = []
+var crowd_clock := 0.0
+var crowd_excitement := 0.0
 var step_clock := 0.0
 var breath_clock := 0.0
 var clinch := false
@@ -60,6 +63,7 @@ var stance := 1
 var opponent_stance := 1
 func _ready():
 	init_sounds()
+	create_crowd()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
 	stance = int(cfg.get_value("boxing","stance",1))
@@ -162,6 +166,7 @@ func calibrate():
 	calibrated = neutral.length() > 0.1
 func _process(delta):
 	update_sounds(delta)
+	update_crowd(delta)
 	update_clinch(delta)
 	update_player_hands(delta)
 	update_enemy(delta)
@@ -375,10 +380,12 @@ func register_hit(hand: int):
 		damage *= 0.55
 	health = maxf(0.0, health - damage)
 	reaction = 1.0
+	crowd_excitement = 1.0
 	play_sound("body" if body_shot[hand] else "hit", -5.0, boxer.global_position)
 	Input.vibrate_handheld(60)
 	if health <= 0.0:
 		knocked_down = true
+		crowd_excitement = 3.0
 		enemy_falls += 1
 		down_clock = 0.0
 		fall_side = -1.0 if hand == 0 else 1.0
@@ -723,3 +730,65 @@ func update_sounds(delta: float):
 	if breath_clock <= 0.0 and is_instance_valid(camera):
 		breath_clock = lerpf(0.9,3.0,stamina / 100.0)
 		play_sound("breath",lerpf(-9.0,-25.0,stamina / 100.0),camera.global_position)
+
+func create_crowd():
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.12
+	head_mesh.height = 0.24
+	head_mesh.radial_segments = 8
+	head_mesh.rings = 4
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.19
+	torso_mesh.height = 0.65
+	torso_mesh.radial_segments = 8
+	torso_mesh.rings = 4
+	var arm_mesh := CapsuleMesh.new()
+	arm_mesh.radius = 0.055
+	arm_mesh.height = 0.48
+	arm_mesh.radial_segments = 6
+	arm_mesh.rings = 3
+	var materials: Array[StandardMaterial3D] = []
+	for shade in [0.12,0.19,0.26,0.34,0.42]:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(shade,shade,shade)
+		materials.append(mat)
+	for side in range(4):
+		for row in range(2):
+			for seat in range(9):
+				var person := Node3D.new()
+				add_child(person)
+				var along := (float(seat)-4.0)*0.72
+				var depth := 4.1 + float(row)*0.85
+				person.position = Vector3(along, float(row)*0.42, depth).rotated(Vector3.UP,float(side)*PI/2.0)
+				person.rotation.y = float(side)*PI/2.0 + PI
+				person.scale = Vector3.ONE * randf_range(0.87,1.12)
+				var mat := materials[randi_range(0,materials.size()-1)]
+				crowd_part(person,torso_mesh,mat,Vector3(0,0.95,0))
+				crowd_part(person,head_mesh,materials[3],Vector3(0,1.43,0))
+				for hand in [-1,1]:
+					var pivot := Node3D.new()
+					person.add_child(pivot)
+					pivot.position = Vector3(float(hand)*0.22,1.19,0)
+					crowd_part(pivot,arm_mesh,mat,Vector3(0,-0.2,0))
+				person.set_meta("phase",randf_range(0.0,TAU))
+				person.set_meta("base_y",person.position.y)
+				crowd.append(person)
+func crowd_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3):
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = mat
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(part)
+	part.position = pos
+func update_crowd(delta: float):
+	crowd_clock += delta
+	crowd_excitement = move_toward(crowd_excitement,0.0,delta*0.65)
+	for person in crowd:
+		var phase: float = person.get_meta("phase")
+		var base: float = person.get_meta("base_y")
+		var wave := sin(crowd_clock*2.1+phase)
+		person.rotation.z = wave*0.035
+		person.position.y = base + absf(wave)*0.025 + maxf(0.0,sin(crowd_clock*5.0+phase))*crowd_excitement*0.035
+		for i in range(2,4):
+			var arm := person.get_child(i) as Node3D
+			arm.rotation.x = -0.15 - minf(crowd_excitement,2.0)*(0.65+0.25*wave)
