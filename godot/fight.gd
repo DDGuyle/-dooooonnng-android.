@@ -176,7 +176,7 @@ func calibrate():
 		calibrated = false
 		player_velocity = Vector3.ZERO
 		filtered_tilt = Vector3.ZERO
-		camera.rotation.z = 0.0
+		camera.rotation = Vector3.ZERO
 		return
 	neutral = Input.get_gravity()
 	filtered_tilt = Vector3.ZERO
@@ -234,8 +234,12 @@ func _process(delta):
 	player_velocity = player_velocity.move_toward(desired_velocity,delta * 3.0)
 	camera.position.z = clampf(camera.position.z + player_velocity.z * delta,-2.5,2.5)
 	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
-	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06,minf(1.0,delta*8))
-	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045,minf(1.0,delta*8))
+	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
+	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
+	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
+	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045,minf(1.0,delta*8))
+	camera.rotation.y = lerpf(camera.rotation.y,player_twist*0.10,minf(1.0,delta*10))
+	camera.rotation.x = lerpf(camera.rotation.x,-player_drive*0.15,minf(1.0,delta*10))
 
 func find_animator(root: Node) -> AnimationPlayer:
 	if root is AnimationPlayer:
@@ -404,7 +408,13 @@ func create_player_hands():
 		arm.name = "PlayerForearm"+str(i)
 		position_forearm(arm,Vector3(side*0.25,-0.58,-0.35),Vector3(side*0.17,-0.32,-0.60))
 
+var player_twist: float = 0.0
+var player_drive: float = 0.0
+var player_step_phase: float = 0.0
+
 func update_player_hands(delta: float):
+	var twist_target := 0.0
+	var drive_target := 0.0
 	for i in range(fists.size()):
 		var previous: Vector3 = fists[i].to_global(Vector3(0,0,-0.035))
 		var side := -1.0 if i == 0 else 1.0
@@ -442,6 +452,15 @@ func update_player_hands(delta: float):
 		elif phase >= 0.56:
 			reach = 1.0-smoothstep(0.56,1.0,phase)
 			pos = guard_pos.lerp(impact,reach)
+		var shoulder_drive := reach*(0.035 if lead else 0.075)
+		var shoulder_turn := side*reach*(0.10 if lead else 0.22)
+		if hooks[i]:
+			shoulder_turn = side*reach*0.28
+		if uppercuts[i]:
+			shoulder_drive *= 0.65
+		twist_target += shoulder_turn
+		drive_target = maxf(drive_target,shoulder_drive)
+		pos.z -= shoulder_drive
 		fists[i].position = pos
 		fists[i].rotation.y = -side*reach*(1.15 if hooks[i] else 0.10)
 		fists[i].rotation.x = -0.10+reach*(-0.85 if uppercuts[i] else 0.12)
@@ -452,7 +471,9 @@ func update_player_hands(delta: float):
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
 		var wrist := fists[i].transform * Vector3(0,-0.02,0.12)
-		var shoulder := Vector3(side*0.23,-0.34,0.04)
+		var shoulder := Vector3(side*0.23,-0.34,0.04-shoulder_drive)
+		shoulder.x -= side*absf(shoulder_turn)*0.12
+		shoulder.y += reach*(0.035 if uppercuts[i] else 0.012)
 		var line := wrist-shoulder
 		var distance := line.length()
 		if distance > 0.58:
@@ -467,6 +488,9 @@ func update_player_hands(delta: float):
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist)
 		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
 			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
+
+	player_twist = lerpf(player_twist,clampf(twist_target,-0.28,0.28),minf(delta*14.0,1.0))
+	player_drive = lerpf(player_drive,drive_target,minf(delta*14.0,1.0))
 
 func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
