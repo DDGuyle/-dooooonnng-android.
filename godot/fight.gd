@@ -379,7 +379,7 @@ func _unhandled_input(event: InputEvent):
 			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
 				var screen := get_viewport().get_visible_rect().size
 				var origin := start / screen
-				var motion := (event.position - start) / screen
+				var motion: Vector2 = (event.position - start) / screen
 				hooks[hand] = absf(origin.y-0.5) <= 0.16 and ((hand == 0 and origin.x <= 0.12 and motion.x > 0.20) or (hand == 1 and origin.x >= 0.88 and motion.x < -0.20))
 				uppercuts[hand] = motion.y < -0.12 and origin.y > 0.55 and not hooks[hand]
 				body_shot[hand] = motion.y > 0.12 and not hooks[hand]
