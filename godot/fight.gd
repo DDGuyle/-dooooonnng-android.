@@ -354,6 +354,7 @@ func create_player_hands():
 
 func update_player_hands(delta: float):
 	for i in range(fists.size()):
+		var previous: Vector3 = fists[i].to_global(Vector3(0,0,-0.035))
 		var side := -1.0 if i == 0 else 1.0
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
 		var duration := 0.34 if lead else 0.43
@@ -393,9 +394,6 @@ func update_player_hands(delta: float):
 		fists[i].rotation.y = -side*reach*(1.15 if hooks[i] else 0.10)
 		fists[i].rotation.x = -0.10+reach*(-0.85 if uppercuts[i] else 0.12)
 		fists[i].rotation.z = side*(0.10+reach*(0.65 if hooks[i] else 0.12))
-		if strike[i] >= 0.0 and phase >= 0.56 and not landed[i]:
-			landed[i] = true
-			register_hit(i)
 		if phase >= 1.0:
 			strike[i] = -1.0
 		if clinch:
@@ -415,6 +413,8 @@ func update_player_hands(delta: float):
 		bend = (bend-direction*bend.dot(direction)).normalized()
 		var elbow := shoulder + direction*(distance*0.5) + bend*sqrt(maxf(0.0,0.29*0.29-distance*distance*0.25))
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist)
+		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
+			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
 
 func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -447,21 +447,38 @@ func _unhandled_input(event: InputEvent):
 				strike[hand] = 0.0
 				Input.vibrate_handheld(35)
 
-func register_hit(hand: int):
-	if not is_instance_valid(boxer) or knocked_down:
-		return
-	var target := boxer.global_position + Vector3(0,1.15 if body_shot[hand] else 1.65,0)
-	var local := camera.to_local(target)
-	if local.z > -0.25 or local.z < -1.35 or absf(local.x) > 0.48:
-		return
-	var damage := (12.0 if hooks[hand] else 8.0) * (0.8 if body_shot[hand] else 1.0)
+func segment_hits(start: Vector3, finish: Vector3, center: Vector3, radius: float) -> bool:
+	var closest := Geometry3D.get_closest_point_to_segment(center,start,finish)
+	return closest.distance_squared_to(center) <= radius*radius
+
+func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
+	if not is_instance_valid(boxer) or knocked_down or finished or player_down:
+		return false
+	var zone := 0
+	var head := boxer.to_global(Vector3(0,1.65,0))
+	if is_instance_valid(skeleton):
+		var head_index := bone_index("Head")
+		if head_index >= 0:
+			head = skeleton.to_global(skeleton.get_bone_global_pose(head_index).origin)+Vector3(0,0.07,0)
+	if guard and is_instance_valid(skeleton):
+		for side in ["Left","Right"]:
+			var idx := bone_index(side+"Hand")
+			if idx >= 0 and segment_hits(start,finish,skeleton.to_global(skeleton.get_bone_global_pose(idx).origin),0.17):
+				play_sound("body",-10.0,finish)
+				Input.vibrate_handheld(25)
+				return true
+	if segment_hits(start,finish,head,0.19):
+		zone = 1
+	elif segment_hits(start,finish,boxer.to_global(Vector3(0,1.25,0.06)),0.29) or segment_hits(start,finish,boxer.to_global(Vector3(0,1.02,0.04)),0.25):
+		zone = 2
+	if zone == 0:
+		return false
+	var damage := (12.0 if hooks[hand] else (11.0 if uppercuts[hand] else 8.0)) * (0.8 if zone == 2 else 1.0)
 	damage *= 0.55 + stamina * 0.0045
-	if guard and not body_shot[hand]:
-		damage *= 0.55
 	health = maxf(0.0, health - damage)
 	reaction = 1.0
 	crowd_excitement = 1.0
-	play_sound("body" if body_shot[hand] else "hit", -5.0, boxer.global_position)
+	play_sound("body" if zone == 2 else "hit", -5.0, boxer.global_position)
 	Input.vibrate_handheld(60)
 	if health <= 0.0:
 		knocked_down = true
@@ -473,6 +490,8 @@ func register_hit(hand: int):
 		moving = false
 		if animator != null:
 			animator.pause()
+
+	return true
 
 func update_enemy(delta: float):
 	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
@@ -501,9 +520,9 @@ func update_enemy(delta: float):
 	if moving:
 		return
 	var desired := Vector3.ZERO
-	if distance > 1.12:
-		desired = offset.normalized() * minf(0.85, (distance - 1.12) * 3.0)
-	elif distance < 0.72:
+	if distance > 0.76:
+		desired = offset.normalized() * minf(0.85, (distance - 0.76) * 3.0)
+	elif distance < 0.58:
 		desired = -offset.normalized() * 0.65
 	enemy_velocity = enemy_velocity.move_toward(desired, delta * 3.5)
 	boxer.position += enemy_velocity * delta
