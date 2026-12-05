@@ -672,7 +672,7 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 				return true
 	if segment_hits(start,finish,head,0.19):
 		zone = 1
-	elif segment_hits(start,finish,boxer.to_global(Vector3(0,1.25,0.06)),0.29) or segment_hits(start,finish,boxer.to_global(Vector3(0,1.02,0.04)),0.25):
+	elif segment_hits(start,finish,boxer.to_global(Vector3(0,1.25,0.06)+enemy_evade_offset),0.29) or segment_hits(start,finish,boxer.to_global(Vector3(0,1.02,0.04)+enemy_evade_offset),0.25):
 		zone = 2
 	if zone == 0:
 		return false
@@ -696,6 +696,11 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 
 	return true
 
+var enemy_evade_time: float = -1.0
+var enemy_evade_cooldown: float = 0.0
+var enemy_evade_vector: Vector3 = Vector3.ZERO
+var enemy_evade_offset: Vector3 = Vector3.ZERO
+var observed_strikes: Array[bool] = [false,false]
 var enemy_feint: bool = false
 var counter_delay: float = -1.0
 var recent_hands: Vector2 = Vector2.ZERO
@@ -707,6 +712,8 @@ func update_enemy(delta: float):
 	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
 		combo_remaining = 0
 		counter_delay = -1.0
+		enemy_evade_time = -1.0
+		enemy_evade_offset = Vector3.ZERO
 		return
 	recent_hands = recent_hands.move_toward(Vector2.ZERO,delta*0.18)
 	defensive_bias = lerpf(defensive_bias,clampf((recent_hands.x-recent_hands.y)*0.018,-0.09,0.09),minf(delta*3.0,1.0))
@@ -715,6 +722,33 @@ func update_enemy(delta: float):
 	var offset := camera.global_position - boxer.global_position
 	offset.y = 0.0
 	var distance := offset.length()
+	enemy_evade_cooldown = maxf(0.0,enemy_evade_cooldown-delta)
+	for i in range(2):
+		if strike[i] < 0.0:
+			observed_strikes[i] = false
+		elif strike[i] >= 0.13 and not observed_strikes[i]:
+			observed_strikes[i] = true
+			if distance < 1.05 and punch_time < 0.0 and enemy_evade_time < 0.0 and enemy_evade_cooldown <= 0.0 and enemy_energy >= 18.0 and randf() < 0.40:
+				var side := -1.0 if i == 0 else 1.0
+				enemy_evade_vector = Vector3(side*0.17,-0.035,0)
+				if hooks[i]:
+					enemy_evade_vector = Vector3(side*0.08,-0.20,0)
+				elif uppercuts[i]:
+					enemy_evade_vector = Vector3(0,0,-0.16)
+				enemy_evade_time = 0.0
+				enemy_evade_cooldown = 0.95
+				enemy_energy -= 6.0
+				combo_remaining = 0
+	if enemy_evade_time >= 0.0:
+		enemy_evade_time += delta
+		enemy_evade_offset = enemy_evade_vector*sin(PI*clampf(enemy_evade_time/0.46,0.0,1.0))
+		enemy_velocity = Vector3.ZERO
+		stop_gait()
+		guard = true
+		if enemy_evade_time >= 0.46:
+			enemy_evade_time = -1.0
+			enemy_evade_offset = Vector3.ZERO
+		return
 	if punch_time >= 0.0:
 		enemy_velocity = Vector3.ZERO
 		stop_gait()
@@ -899,7 +933,7 @@ func update_body_weight():
 	if hips >= 0:
 		skeleton.reset_bone_pose(hips)
 		var base := skeleton.get_bone_pose_position(hips)
-		var shift := boxer.global_transform.basis.orthonormalized()*Vector3(sway*0.025,-0.025-absf(sway)*0.008,drive*0.025)
+		var shift := boxer.global_transform.basis.orthonormalized()*(Vector3(sway*0.025,-0.025-absf(sway)*0.008,drive*0.025)+enemy_evade_offset)
 		var parent := skeleton.get_bone_parent(hips)
 		var local_shift := skeleton.global_transform.basis.inverse()*shift
 		if parent >= 0:
@@ -908,7 +942,7 @@ func update_body_weight():
 		pose_body_bone(hips,twist*0.35,0.025,sway*0.025)
 		skeleton.set_bone_pose_position(hips,base+local_shift)
 		skeleton.force_update_all_bone_transforms()
-	pose_body_bone(bone_index("Spine"),twist*0.35,drive*0.035,-sway*0.015)
+	pose_body_bone(bone_index("Spine"),twist*0.35,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
 	pose_body_bone(bone_index("Spine1"),twist*0.30,drive*0.025,0.0)
 
 func update_boxing_steps(delta: float):
