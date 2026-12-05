@@ -2,6 +2,8 @@ extends Control
 var stance := 1
 var opponent := 0
 var status: Label
+var quality := 1
+var fps_mode := 1
 func _ready():
 	var bg = ColorRect.new()
 	bg.color = Color("#101014")
@@ -38,6 +40,10 @@ func _ready():
 	opponent = int(cfg.get_value("boxing","opponent",0))
 	add_choice(col,"Твоя стойка",["Правша — левая рука впереди","Левша — правая рука впереди"],0 if stance == 1 else 1,_select_stance)
 	add_choice(col,"Стойка противника",["Случайная","Правша","Левша"],opponent,_select_opponent)
+	quality = clampi(int(cfg.get_value("graphics","quality",1)),0,2)
+	fps_mode = clampi(int(cfg.get_value("graphics","fps",1)),0,1)
+	add_choice(col,"Графика",["Экономная — 75%","Сбалансированная — 85%","Высокая — 100%"],quality,_select_quality)
+	add_choice(col,"Частота кадров",["30 FPS","60 FPS"],fps_mode,_select_fps)
 	var play = Button.new()
 	play.text = "НА РИНГ"
 	play.custom_minimum_size.y = 90
@@ -64,9 +70,12 @@ func save_settings():
 	var cfg = ConfigFile.new()
 	cfg.set_value("boxing","stance",stance)
 	cfg.set_value("boxing","opponent",opponent)
+	cfg.set_value("graphics","quality",quality)
+	cfg.set_value("graphics","fps",fps_mode)
 	cfg.save("user://settings.cfg")
 
 func _start_fight():
+	save_settings()
 	get_tree().change_scene_to_file("res://fight.tscn")
 
 func _select_stance(i: int):
@@ -74,4 +83,11 @@ func _select_stance(i: int):
 	save_settings()
 func _select_opponent(i: int):
 	opponent = i
+	save_settings()
+
+func _select_quality(i: int):
+	quality = i
+	save_settings()
+func _select_fps(i: int):
+	fps_mode = i
 	save_settings()
