@@ -72,16 +72,15 @@ func _ready():
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color("#17171b")
+	env.environment.background_color = Color("#090909")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#aaaaaa")
-	env.environment.ambient_light_energy = 0.6
+	env.environment.ambient_light_energy = 0.22
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	add_child(env)
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55,-25,0)
-	light.shadow_enabled = true
-	add_child(light)
-	box(Vector3(0,-0.16,0),Vector3(6.6,0.3,6.6),Color("#777777"))
+	create_arena_lighting()
+	create_arena_shell()
+	box(Vector3(0,-0.16,0),Vector3(6.6,0.3,6.6),Color("#595959"))
 	var floor_body := StaticBody3D.new()
 	var floor_collision := CollisionShape3D.new()
 	var floor_shape := BoxShape3D.new()
@@ -834,3 +833,46 @@ func position_forearm(arm: MeshInstance3D, elbow: Vector3):
 	arm.position = (wrist + elbow)*0.5
 	arm.quaternion = Quaternion(Vector3.UP,axis.normalized())
 	arm.scale = Vector3(1,axis.length()/0.32,1)
+
+func create_arena_lighting():
+	var positions: Array[Vector3] = [Vector3(-2.6,5.5,2.1),Vector3(2.6,5.5,-2.1)]
+	for i in range(positions.size()):
+		var spot := SpotLight3D.new()
+		add_child(spot)
+		spot.position = positions[i]
+		spot.look_at(Vector3(0,0.65,0),Vector3.UP)
+		spot.light_color = Color.WHITE
+		spot.light_energy = 5.0 if i == 0 else 3.2
+		spot.spot_range = 12.0
+		spot.spot_angle = 43.0
+		spot.spot_angle_attenuation = 0.65
+		spot.shadow_enabled = i == 0
+		var housing := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.21
+		cylinder.bottom_radius = 0.30
+		cylinder.height = 0.32
+		housing.mesh = cylinder
+		var dark := StandardMaterial3D.new()
+		dark.albedo_color = Color("#181818")
+		housing.material_override = dark
+		add_child(housing)
+		housing.position = positions[i] + Vector3.UP*0.18
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-35,145,0)
+	fill.light_energy = 0.18
+	add_child(fill)
+func create_arena_shell():
+	box(Vector3(0,-0.36,0),Vector3(15,0.3,15),Color("#171717"))
+	box(Vector3(0,3.0,-7.2),Vector3(15,6,0.2),Color("#202020"))
+	box(Vector3(0,3.0,7.2),Vector3(15,6,0.2),Color("#202020"))
+	for x in [-7.2,7.2]:
+		box(Vector3(x,3.0,0),Vector3(0.2,6,15),Color("#202020"))
+	for x in [-5.8,5.8]:
+		for z in [-5.8,5.8]:
+			box(Vector3(x,2.8,z),Vector3(0.35,5.6,0.35),Color("#303030"))
+	for z in [-3.6,3.6]:
+		box(Vector3(0,5.8,z),Vector3(14,0.25,0.25),Color("#292929"))
+	for side in [-1,1]:
+		box(Vector3(0,-0.005,2.85*side),Vector3(5.7,0.008,0.025),Color("#999999"))
+		box(Vector3(2.85*side,-0.005,0),Vector3(0.025,0.008,5.7),Color("#999999"))
