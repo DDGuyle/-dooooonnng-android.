@@ -1,5 +1,9 @@
 extends Node3D
 var camera: Camera3D
+var fists: Array[Node3D] = []
+var strike: Array[float] = [-1.0,-1.0]
+var hooks: Array[bool] = [false,false]
+var touches := {}
 var boxer: Node3D
 var animator: AnimationPlayer
 var elapsed := 0.0
@@ -45,6 +49,7 @@ func _ready():
 	camera.fov = 75
 	add_child(camera)
 	camera.current = true
+	create_player_hands()
 	var model := load("res://boxer-rigged.glb") as PackedScene
 	if model != null:
 		boxer = model.instantiate() as Node3D
@@ -101,6 +106,7 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	update_player_hands(delta)
 	if punch_time >= 0.0:
 		punch_time += delta
 		if punch_time >= 0.58:
@@ -196,3 +202,55 @@ func test_punch():
 	punch_side = opponent_stance * next_side
 	next_side = -next_side
 	punch_time = 0.0
+
+func create_player_hands():
+	for i in range(2):
+		var pivot := Node3D.new()
+		camera.add_child(pivot)
+		fists.append(pivot)
+		var glove := MeshInstance3D.new()
+		var shape := SphereMesh.new()
+		shape.radius = 0.095
+		shape.height = 0.25
+		glove.mesh = shape
+		glove.scale = Vector3(1.0,0.85,1.15)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color("#c51d29")
+		mat.roughness = 0.48
+		glove.material_override = mat
+		pivot.add_child(glove)
+		var arm := MeshInstance3D.new()
+		var tube := CapsuleMesh.new()
+		tube.radius = 0.048
+		tube.height = 0.36
+		arm.mesh = tube
+		arm.rotation.x = 0.85
+		arm.position = Vector3(0,-0.17,0.13)
+		var skin := StandardMaterial3D.new()
+		skin.albedo_color = Color("#999999")
+		arm.material_override = skin
+		pivot.add_child(arm)
+func update_player_hands(delta: float):
+	for i in range(fists.size()):
+		var side := -1.0 if i == 0 else 1.0
+		var reach := 0.0
+		if strike[i] >= 0.0:
+			strike[i] += delta
+			reach = sin(clampf(strike[i] / 0.42,0.0,1.0) * PI)
+			if strike[i] >= 0.42:
+				strike[i] = -1.0
+		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
+		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * 0.23, (-0.62 if lead else -0.49) - reach * 0.55)
+		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
+func _unhandled_input(event: InputEvent):
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			touches[event.index] = event.position
+		elif touches.has(event.index):
+			var start: Vector2 = touches[event.index]
+			touches.erase(event.index)
+			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
+			if strike[hand] < 0.0:
+				hooks[hand] = absf(event.position.x - start.x) > 65.0
+				strike[hand] = 0.0
+				Input.vibrate_handheld(35)
