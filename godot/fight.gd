@@ -22,6 +22,8 @@ var finished := false
 var result_text := ""
 var fall_side := 0.0
 var fall_body: RigidBody3D
+var limp_time := 0.0
+var limp_pose := {}
 var standing_y := 0.0
 var fall_origin := Vector3.ZERO
 var mic_player: AudioStreamPlayer
@@ -159,6 +161,7 @@ func _process(delta):
 	update_player_hands(delta)
 	update_enemy(delta)
 	update_down(delta)
+	update_limp_pose(delta)
 	if rising:
 		camera.position.y = move_toward(camera.position.y,1.65,delta * 1.4)
 		camera.rotation.z = move_toward(camera.rotation.z,0.0,delta * 0.8)
@@ -602,6 +605,11 @@ func begin_fall(hand: int):
 	stop_gait()
 	punch_time = -1.0
 	enemy_velocity = Vector3.ZERO
+	limp_time = 0.0
+	limp_pose.clear()
+	if is_instance_valid(skeleton):
+		for i in range(skeleton.get_bone_count()):
+			limp_pose[i] = skeleton.get_bone_pose_rotation(i)
 	fall_origin = boxer.global_position
 	fall_body = RigidBody3D.new()
 	fall_body.mass = 78.0
@@ -632,3 +640,28 @@ func end_fall():
 	boxer.rotation = Vector3(0,0.18 * opponent_stance,0)
 	fall_body.queue_free()
 	fall_body = null
+	limp_pose.clear()
+
+func update_limp_pose(delta: float):
+	if not knocked_down or not is_instance_valid(skeleton) or not is_instance_valid(fall_body):
+		return
+	limp_time += delta
+	var blend := minf(limp_time * 2.5,1.0)
+	var swing := sin(limp_time * 8.0) * exp(-limp_time * 2.0)
+	for i in limp_pose.keys():
+		var bone_name := skeleton.get_bone_name(i).to_lower()
+		var angle := 0.0
+		if "forearm" in bone_name:
+			angle = 0.45 + swing * 0.4
+		elif "arm" in bone_name and not "forearm" in bone_name:
+			angle = -0.35 + swing * 0.5
+		elif "leg" in bone_name:
+			angle = 0.25 + swing * 0.3
+		elif "head" in bone_name:
+			angle = swing * 0.35
+		else:
+			continue
+		var initial: Quaternion = limp_pose[i]
+		var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
+		var target := rest * Quaternion(Vector3.RIGHT,angle)
+		skeleton.set_bone_pose_rotation(i,initial.slerp(target,blend))
