@@ -4,6 +4,8 @@ var fists: Array[Node3D] = []
 var strike: Array[float] = [-1.0,-1.0]
 var hooks: Array[bool] = [false,false]
 var touches := {}
+var edge_touches := {}
+var consumed_touches := {}
 var health := 100.0
 var stamina := 100.0
 var landed: Array[bool] = [false,false]
@@ -107,7 +109,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","Клинч","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -115,7 +117,6 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
-			"Клинч": b.pressed.connect(toggle_clinch)
 			"Микрофон": b.pressed.connect(enable_microphone)
 			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
@@ -315,6 +316,9 @@ func update_player_hands(delta: float):
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
 func _unhandled_input(event: InputEvent):
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if handle_clinch_gesture(event):
+			return
 	if clinch:
 		return
 	if finished:
@@ -537,3 +541,43 @@ func end_clinch():
 	clinch_cooldown = 5.0
 	ai_wait = 1.0
 	touches.clear()
+
+func handle_clinch_gesture(event: InputEvent) -> bool:
+	var size := get_viewport().get_visible_rect().size
+	var p: Vector2 = event.position / size
+	var idx: int = event.index
+	if event is InputEventScreenTouch:
+		if not event.pressed:
+			var consumed := consumed_touches.has(idx) or edge_touches.has(idx)
+			consumed_touches.erase(idx)
+			edge_touches.erase(idx)
+			if consumed:
+				touches.erase(idx)
+			return consumed
+		consumed_touches.erase(idx)
+		if finished or player_down or knocked_down or rising:
+			return false
+		if absf(p.y - 0.5) <= 0.16 and (p.x <= 0.12 or p.x >= 0.88):
+			edge_touches[idx] = {"start":p,"current":p,"time":Time.get_ticks_msec(),"side":-1 if p.x < 0.5 else 1}
+			return true
+	elif event is InputEventScreenDrag and edge_touches.has(idx):
+		edge_touches[idx]["current"] = p
+		for other in edge_touches.keys():
+			if other == idx:
+				continue
+			var a: Dictionary = edge_touches[idx]
+			var b: Dictionary = edge_touches[other]
+			if a.side == b.side or absi(int(a.time)-int(b.time)) > 250:
+				continue
+			if Time.get_ticks_msec() - mini(int(a.time),int(b.time)) > 1100:
+				continue
+			var ap: Vector2 = a.current
+			var bp: Vector2 = b.current
+			if absf(ap.x-0.5) <= 0.18 and absf(bp.x-0.5) <= 0.18 and absf(ap.y-0.5) <= 0.22 and absf(bp.y-0.5) <= 0.22:
+				consumed_touches[idx] = true
+				consumed_touches[other] = true
+				edge_touches.clear()
+				toggle_clinch()
+				break
+		return true
+	return consumed_touches.has(idx)
