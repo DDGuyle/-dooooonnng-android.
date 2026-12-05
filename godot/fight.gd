@@ -1,0 +1,80 @@
+extends Node3D
+var camera: Camera3D
+var neutral := Vector3.ZERO
+var calibrated := false
+var stance := 1
+var opponent_stance := 1
+func _ready():
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	stance = int(cfg.get_value("boxing","stance",1))
+	var choice := int(cfg.get_value("boxing","opponent",0))
+	opponent_stance = (1 if randf() < 0.5 else -1) if choice == 0 else (1 if choice == 1 else -1)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("#17171b")
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("#aaaaaa")
+	env.environment.ambient_light_energy = 0.6
+	add_child(env)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-55,-25,0)
+	light.shadow_enabled = true
+	add_child(light)
+	box(Vector3(0,-0.16,0),Vector3(6.6,0.3,6.6),Color("#777777"))
+	for x in [-3.1,3.1]:
+		for z in [-3.1,3.1]:
+			box(Vector3(x,0.85,z),Vector3(0.18,1.7,0.18),Color("#333333"))
+			box(Vector3(x,1.05,z),Vector3(0.32,0.9,0.32),Color("#aaaaaa"))
+	for y in [0.45,0.8,1.15,1.5]:
+		for side in [-3.1,3.1]:
+			box(Vector3(side,y,0),Vector3(0.045,0.045,6.2),Color("#dddddd"))
+			box(Vector3(0,y,side),Vector3(6.2,0.045,0.045),Color("#dddddd"))
+	camera = Camera3D.new()
+	camera.position = Vector3(0,1.65,2.1)
+	camera.fov = 75
+	add_child(camera)
+	camera.current = true
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	var panel := VBoxContainer.new()
+	panel.position = Vector2(24,24)
+	ui.add_child(panel)
+	for title in ["Калибровка","Вибрация","В меню"]:
+		var b := Button.new()
+		b.text = title
+		b.custom_minimum_size = Vector2(200,64)
+		panel.add_child(b)
+		match title:
+			"Калибровка": b.pressed.connect(calibrate)
+			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
+	var note := Label.new()
+	note.text = "Тест ринга — модели ещё не импортированы"
+	panel.add_child(note)
+func box(pos: Vector3, dimensions: Vector3, color: Color):
+	var mesh := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = dimensions
+	mesh.mesh = shape
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.85
+	mesh.material_override = mat
+	mesh.position = pos
+	add_child(mesh)
+func calibrate():
+	neutral = Input.get_gravity()
+	calibrated = neutral.length() > 0.1
+func _process(delta):
+	if not calibrated:
+		return
+	var diff := Input.get_gravity() - neutral
+	var lateral := clampf(diff.x / 4.0,-1.0,1.0)
+	var forward := clampf(diff.z / 4.0,-1.0,1.0)
+	if absf(forward) > 0.2:
+		camera.position.z = clampf(camera.position.z - forward * delta, -2.5,2.5)
+	camera.position.x = lerpf(camera.position.x, lateral * 0.65, minf(1.0,delta*8))
+	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.22,minf(1.0,delta*8))
+	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.18,minf(1.0,delta*8))
