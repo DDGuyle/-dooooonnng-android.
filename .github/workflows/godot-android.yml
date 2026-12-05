@@ -1,0 +1,41 @@
+name: Godot Android prototype
+on:
+  push:
+    branches: [godot-migration]
+    paths: ['godot/**', '.github/workflows/godot-android.yml']
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SHA256 repository
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin https://github.com/DDGuyle/-dooooonnng-android..git
+          git fetch --depth=1 origin refs/heads/godot-migration
+          git checkout --detach FETCH_HEAD
+      - name: Install Godot
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz -o /tmp/templates.zip
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          mkdir -p ~/.local/share/godot/export_templates
+          mv /tmp/godot-templates/templates ~/.local/share/godot/export_templates/4.4.1.stable
+      - name: Configure Android
+        run: |
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-4.4.tres
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug" -keyalg RSA -validity 10000
+      - name: Import and export
+        run: |
+          mkdir -p godot/build
+          godot --headless --path godot --editor --import
+          godot --headless --path godot --export-debug Android build/DooooOnnng.apk
+          test -s godot/build/DooooOnnng.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DooooOnnng-Godot-APK
+          path: godot/build/DooooOnnng.apk
