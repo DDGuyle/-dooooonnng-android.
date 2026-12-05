@@ -672,10 +672,15 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 
 	return true
 
+var combo_remaining: int = 0
+var combo_recovery: float = 0.0
+
 func update_enemy(delta: float):
 	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+		combo_remaining = 0
 		return
-	enemy_energy = minf(100.0, enemy_energy + delta * 5.0)
+	enemy_energy = minf(100.0, enemy_energy + delta * (8.0 if combo_recovery > 0.0 else 5.0))
+	combo_recovery = maxf(0.0,combo_recovery-delta)
 	var offset := camera.global_position - boxer.global_position
 	offset.y = 0.0
 	var distance := offset.length()
@@ -688,7 +693,10 @@ func update_enemy(delta: float):
 	if moving:
 		return
 	var desired := Vector3.ZERO
-	if distance > 0.76:
+	if enemy_energy < 22.0 or combo_recovery > 0.0:
+		if distance < 1.05:
+			desired = -offset.normalized()*0.45
+	elif distance > 0.76:
 		desired = offset.normalized() * minf(0.85, (distance - 0.76) * 3.0)
 	elif distance < 0.58:
 		desired = -offset.normalized() * 0.65
@@ -700,12 +708,36 @@ func update_enemy(delta: float):
 	boxer.position.x = clampf(boxer.position.x,-2.5,2.5)
 	boxer.position.z = clampf(boxer.position.z,-2.5,2.5)
 	ai_wait -= delta
+	if combo_recovery > 0.0:
+		guard = true
+		return
 	if ai_wait <= 0.0:
+		if combo_remaining > 0:
+			if distance < 1.05 and enemy_energy >= 12.0:
+				enemy_energy -= 12.0
+				combo_remaining -= 1
+				test_punch()
+				ai_wait = 0.72
+				if combo_remaining == 0:
+					combo_recovery = randf_range(1.0,1.8)
+			else:
+				combo_remaining = 0
+				combo_recovery = 0.9
+			return
 		ai_wait = randf_range(0.75,1.65)
-		guard = randf() < 0.75
-		if distance < 1.3 and enemy_energy >= 12.0 and randf() < 0.7:
+		guard = true
+		if distance < 1.05 and enemy_energy >= 24.0 and randf() < 0.75:
+			var count := 1
+			if enemy_energy >= 65.0:
+				count = randi_range(2,3)
+			elif enemy_energy >= 40.0:
+				count = randi_range(1,2)
+			combo_remaining = count-1
 			enemy_energy -= 12.0
 			test_punch()
+			ai_wait = 0.72
+			if combo_remaining == 0:
+				combo_recovery = randf_range(0.8,1.4)
 
 func update_down(delta: float):
 	if finished:
