@@ -1,5 +1,6 @@
 extends Node3D
 var camera: Camera3D
+var boxer: Node3D
 var neutral := Vector3.ZERO
 var calibrated := false
 var stance := 1
@@ -36,6 +37,12 @@ func _ready():
 	camera.fov = 75
 	add_child(camera)
 	camera.current = true
+	var model := load("res://boxer-rigged.glb") as PackedScene
+	if model != null:
+		boxer = model.instantiate() as Node3D
+		add_child(boxer)
+		boxer.position = Vector3(0,0,-0.65)
+		boxer.rotation.y = 0.18 * opponent_stance
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	var panel := VBoxContainer.new()
@@ -51,7 +58,7 @@ func _ready():
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
 			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	var note := Label.new()
-	note.text = "Тест ринга — модели ещё не импортированы"
+	note.text = "Тест модели Grab3D" if boxer != null else "Модель не найдена"
 	panel.add_child(note)
 func box(pos: Vector3, dimensions: Vector3, color: Color):
 	var mesh := MeshInstance3D.new()
