@@ -133,6 +133,8 @@ func _ready():
 			# Keep original bind pose and geometry during scale diagnosis.
 			skeleton.reset_bone_poses()
 			apply_guard()
+			add_glove("LeftHand")
+			add_glove("RightHand")
 			print("BOXER hips=",skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin if skeleton.find_bone("Hips") >= 0 else Vector3.ZERO)
 	var ui := CanvasLayer.new()
 	add_child(ui)
@@ -188,6 +190,7 @@ func _process(delta):
 	update_enemy(delta)
 	update_down(delta)
 	update_limp_pose(delta)
+	update_enemy_gloves()
 	if rising:
 		camera.position.y = move_toward(camera.position.y,1.65,delta * 1.4)
 		camera.rotation.z = move_toward(camera.rotation.z,0.0,delta * 0.8)
@@ -216,6 +219,7 @@ func _process(delta):
 			punch_time = -1.0
 	if is_instance_valid(skeleton) and not knocked_down:
 		apply_guard()
+		update_enemy_gloves()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
@@ -257,26 +261,68 @@ func toggle_walk():
 	else:
 		animator.pause()
 
+var enemy_gloves: Dictionary = {}
+var enemy_previous: Vector3 = Vector3.ZERO
+
 func add_glove(bone_name: String):
-	var idx := skeleton.find_bone(bone_name)
+	var idx := bone_index(bone_name)
 	if idx < 0:
-		for i in range(skeleton.get_bone_count()):
-			if skeleton.get_bone_name(i).to_lower().ends_with(bone_name.to_lower()):
-				idx = i
-				break
-	if idx < 0:
-		return
-	var attachment := BoneAttachment3D.new()
-	attachment.bone_name = skeleton.get_bone_name(idx)
-	skeleton.add_child(attachment)
-	var unit := skeleton.global_transform.basis.get_scale().y
-	if unit < 0.00001:
 		return
 	var glove := glove_model(Color("#1748bd"),-1.0 if "left" in bone_name.to_lower() else 1.0)
-	attachment.add_child(glove)
-	glove.scale = Vector3.ONE / unit
-	glove.rotation.x = PI / 2.0
-	glove.position.y = 0.06 / unit
+	add_child(glove)
+	enemy_gloves[bone_name] = glove
+	update_enemy_gloves()
+
+func update_enemy_gloves():
+	if not is_instance_valid(skeleton):
+		return
+	for side in ["Left","Right"]:
+		var key := side+"Hand"
+		if not enemy_gloves.has(key):
+			continue
+		var idx := bone_index(key)
+		var fore := bone_index(side+"ForeArm")
+		if idx < 0 or fore < 0:
+			continue
+		var glove: Node3D = enemy_gloves[key]
+		var wrist := skeleton.to_global(skeleton.get_bone_global_pose(idx).origin)
+		var elbow := skeleton.to_global(skeleton.get_bone_global_pose(fore).origin)
+		var direction := (wrist-elbow).normalized()
+		glove.global_position = wrist+direction*0.075
+		if direction.length_squared() > 0.001:
+			glove.global_basis = Basis(Quaternion(Vector3.FORWARD,direction))
+		glove.scale = Vector3.ONE*0.85
+
+func enemy_contact() -> bool:
+	var key := "LeftHand" if punch_side == 1 else "RightHand"
+	if not enemy_gloves.has(key):
+		return false
+	var glove: Node3D = enemy_gloves[key]
+	var finish := glove.to_global(Vector3(0,0,-0.035))
+	var start := enemy_previous
+	enemy_previous = finish
+	if punch_time < 0.19 or punch_time > 0.43:
+		return false
+	for i in range(fists.size()):
+		if strike[i] < 0.0 and segment_hits(start,finish,fists[i].to_global(Vector3(0,0,-0.035)),0.16):
+			play_sound("body",-9.0,finish)
+			Input.vibrate_handheld(30)
+			return true
+	var head := camera.global_position+Vector3(0,-0.06,0)
+	var body := camera.global_position+Vector3(0,-0.42,0)
+	if not segment_hits(start,finish,head,0.19) and not segment_hits(start,finish,body,0.26):
+		return false
+	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035))
+	play_sound("hit",-2.0,finish)
+	Input.vibrate_handheld(90)
+	if player_health <= 0.0:
+		player_down = true
+		player_falls += 1
+		down_clock = 0.0
+		recovery = 0
+		breath_progress = 0.0
+		punch_time = -1.0
+	return true
 
 func bone_index(suffix: String) -> int:
 	for i in range(skeleton.get_bone_count()):
@@ -332,6 +378,10 @@ func test_punch():
 	next_side = -next_side
 	punch_time = 0.0
 	enemy_hit = false
+	var key := "LeftHand" if punch_side == 1 else "RightHand"
+	if enemy_gloves.has(key):
+		var glove: Node3D = enemy_gloves[key]
+		enemy_previous = glove.to_global(Vector3(0,0,-0.035))
 
 func create_player_hands():
 	for i in range(2):
@@ -503,19 +553,8 @@ func update_enemy(delta: float):
 	if punch_time >= 0.0:
 		enemy_velocity = Vector3.ZERO
 		stop_gait()
-		if punch_time >= 0.32 and not enemy_hit:
-			enemy_hit = true
-			if distance < 1.05 and absf(camera.rotation.z) < 0.11 and bone_index("LeftHand") >= 0 and bone_index("RightHand") >= 0:
-				player_health = maxf(0.0, player_health - (5.0 + enemy_energy * 0.035))
-				play_sound("hit", -2.0, camera.global_position)
-				Input.vibrate_handheld(90)
-				if player_health <= 0.0:
-					player_down = true
-					player_falls += 1
-					down_clock = 0.0
-					recovery = 0
-					breath_progress = 0.0
-					punch_time = -1.0
+		if not enemy_hit:
+			enemy_hit = enemy_contact()
 		return
 	if moving:
 		return
