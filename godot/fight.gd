@@ -21,6 +21,9 @@ var enemy_falls := 0
 var finished := false
 var result_text := ""
 var fall_side := 0.0
+var fall_body: RigidBody3D
+var standing_y := 0.0
+var fall_origin := Vector3.ZERO
 var mic_player: AudioStreamPlayer
 var mic_capture: AudioEffectCapture
 var breath_progress := 0.0
@@ -69,6 +72,14 @@ func _ready():
 	light.shadow_enabled = true
 	add_child(light)
 	box(Vector3(0,-0.16,0),Vector3(6.6,0.3,6.6),Color("#777777"))
+	var floor_body := StaticBody3D.new()
+	var floor_collision := CollisionShape3D.new()
+	var floor_shape := BoxShape3D.new()
+	floor_shape.size = Vector3(6.6,0.3,6.6)
+	floor_collision.shape = floor_shape
+	floor_body.position.y = -0.16
+	floor_body.add_child(floor_collision)
+	add_child(floor_body)
 	for x in [-3.1,3.1]:
 		for z in [-3.1,3.1]:
 			box(Vector3(x,0.85,z),Vector3(0.18,1.7,0.18),Color("#333333"))
@@ -94,6 +105,7 @@ func _ready():
 			var factor := 1.8 / bounds.size.y
 			boxer.scale = Vector3.ONE * factor
 			boxer.position.y = -bounds.position.y * factor
+		standing_y = boxer.position.y
 		animator = find_animator(boxer)
 		if animator != null and animator.has_animation("walk"):
 			animator.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
@@ -154,9 +166,9 @@ func _process(delta):
 			rising = false
 	stamina = minf(100.0, stamina + delta * 7.0)
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
-	if is_instance_valid(boxer):
-		boxer.rotation.x = lerpf(boxer.rotation.x, -1.45 if knocked_down else -reaction * 0.22, minf(delta * 9.0,1.0))
-		boxer.rotation.z = lerpf(boxer.rotation.z, fall_side * 0.55 if knocked_down else 0.0, minf(delta * 7.0,1.0))
+	if is_instance_valid(boxer) and not knocked_down:
+		boxer.rotation.x = lerpf(boxer.rotation.x, -reaction * 0.22, minf(delta * 9.0,1.0))
+		boxer.rotation.z = lerpf(boxer.rotation.z, 0.0, minf(delta * 7.0,1.0))
 	if is_instance_valid(combat_label):
 		combat_label.text = "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
 		if player_health <= 0.0:
@@ -173,7 +185,7 @@ func _process(delta):
 		punch_time += delta
 		if punch_time >= 0.58:
 			punch_time = -1.0
-	if is_instance_valid(skeleton) and not moving and not gait_active:
+	if is_instance_valid(skeleton) and not moving and not gait_active and not knocked_down:
 		apply_guard()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
@@ -361,6 +373,7 @@ func register_hit(hand: int):
 		enemy_falls += 1
 		down_clock = 0.0
 		fall_side = -1.0 if hand == 0 else 1.0
+		begin_fall(hand)
 		moving = false
 		if animator != null:
 			animator.pause()
@@ -431,6 +444,7 @@ func update_down(delta: float):
 			result_text = "ПОРАЖЕНИЕ — KO"
 	elif knocked_down:
 		if enemy_falls < 3 and down_clock >= 7.0 and enemy_energy > 20.0:
+			end_fall()
 			knocked_down = false
 			health = 30.0
 			ai_wait = 2.0
@@ -581,3 +595,40 @@ func handle_clinch_gesture(event: InputEvent) -> bool:
 				break
 		return true
 	return consumed_touches.has(idx)
+
+func begin_fall(hand: int):
+	if is_instance_valid(fall_body):
+		return
+	stop_gait()
+	punch_time = -1.0
+	enemy_velocity = Vector3.ZERO
+	fall_origin = boxer.global_position
+	fall_body = RigidBody3D.new()
+	fall_body.mass = 78.0
+	fall_body.linear_damp = 1.1
+	fall_body.angular_damp = 1.6
+	var collider := CollisionShape3D.new()
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.27
+	shape.height = 1.75
+	collider.shape = shape
+	fall_body.add_child(collider)
+	add_child(fall_body)
+	fall_body.global_position = fall_origin + Vector3.UP * (0.9 - standing_y)
+	boxer.reparent(fall_body,true)
+	var direction := fall_origin - camera.global_position
+	direction.y = 0.0
+	direction = direction.normalized()
+	if hooks[hand]:
+		direction = (direction * 0.35 + camera.global_transform.basis.x * (1.0 if hand == 0 else -1.0)).normalized()
+	fall_body.apply_central_impulse(direction * 65.0)
+	fall_body.apply_torque_impulse(Vector3.UP.cross(direction) * 55.0)
+func end_fall():
+	if not is_instance_valid(fall_body):
+		return
+	var p := fall_body.global_position
+	boxer.reparent(self,true)
+	boxer.position = Vector3(clampf(p.x,-2.5,2.5),standing_y,clampf(p.z,-2.5,2.5))
+	boxer.rotation = Vector3(0,0.18 * opponent_stance,0)
+	fall_body.queue_free()
+	fall_body = null
