@@ -19,6 +19,11 @@ var enemy_falls := 0
 var finished := false
 var result_text := ""
 var fall_side := 0.0
+var mic_player: AudioStreamPlayer
+var mic_capture: AudioEffectCapture
+var breath_progress := 0.0
+var mic_requested := false
+var rising := false
 var player_health := 100.0
 var enemy_energy := 100.0
 var ai_enabled := true
@@ -96,7 +101,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -104,6 +109,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Микрофон": b.pressed.connect(enable_microphone)
 			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
 			"Стойка": b.pressed.connect(func(): guard = not guard)
@@ -132,6 +138,11 @@ func _process(delta):
 	update_player_hands(delta)
 	update_enemy(delta)
 	update_down(delta)
+	if rising:
+		camera.position.y = move_toward(camera.position.y,1.65,delta * 1.4)
+		camera.rotation.z = move_toward(camera.rotation.z,0.0,delta * 0.8)
+		if camera.position.y >= 1.65:
+			rising = false
 	stamina = minf(100.0, stamina + delta * 7.0)
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
 	if is_instance_valid(boxer):
@@ -147,7 +158,7 @@ func _process(delta):
 		combat_label.text += " | Счёт: %d | Подъём: %d/18" % [int(down_clock), recovery]
 	if finished:
 		combat_label.text = result_text
-	if player_down or finished:
+	if player_down or finished or rising:
 		return
 	if punch_time >= 0.0:
 		punch_time += delta
@@ -334,7 +345,7 @@ func register_hit(hand: int):
 			animator.pause()
 
 func update_enemy(delta: float):
-	if finished or player_down or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+	if finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
 		return
 	enemy_energy = minf(100.0, enemy_energy + delta * 5.0)
 	var offset := camera.global_position - boxer.global_position
@@ -351,6 +362,7 @@ func update_enemy(delta: float):
 					player_falls += 1
 					down_clock = 0.0
 					recovery = 0
+					breath_progress = 0.0
 					punch_time = -1.0
 		return
 	if moving:
@@ -376,13 +388,13 @@ func update_down(delta: float):
 		return
 	down_clock += delta
 	if player_down:
+		read_breath(delta)
 		camera.position.y = lerpf(camera.position.y,0.38,minf(delta * 4.0,1.0))
 		camera.rotation.z = lerpf(camera.rotation.z,0.65,minf(delta * 4.0,1.0))
 		if recovery >= 18 and down_clock >= 2.0 and player_falls < 3 and down_clock < 10.0:
 			player_down = false
 			player_health = 35.0
-			camera.position.y = 1.65
-			camera.rotation.z = 0.0
+			rising = true
 			touches.clear()
 			ai_wait = 2.0
 		elif down_clock >= 10.0:
@@ -396,3 +408,44 @@ func update_down(delta: float):
 		elif down_clock >= 10.0:
 			finished = true
 			result_text = "ПОБЕДА — KO"
+
+func enable_microphone():
+	if mic_requested:
+		return
+	if OS.get_name() == "Android" and not OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
+		OS.request_permissions()
+		return
+	mic_requested = true
+	AudioServer.add_bus()
+	var bus := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(bus,"BreathInput")
+	mic_capture = AudioEffectCapture.new()
+	AudioServer.add_bus_effect(bus,mic_capture)
+	AudioServer.set_bus_mute(bus,true)
+	mic_player = AudioStreamPlayer.new()
+	mic_player.stream = AudioStreamMicrophone.new()
+	mic_player.bus = "BreathInput"
+	add_child(mic_player)
+	mic_player.play()
+func read_breath(delta: float):
+	if mic_capture == null:
+		return
+	var count := mic_capture.get_frames_available()
+	if count <= 0:
+		return
+	var frames := mic_capture.get_buffer(count)
+	var power := 0.0
+	for frame in frames:
+		power += (frame.x * frame.x + frame.y * frame.y) * 0.5
+	var rms := sqrt(power / float(count))
+	if rms > 0.045:
+		breath_progress += delta * 6.0
+		while breath_progress >= 1.0:
+			recovery += 1
+			breath_progress -= 1.0
+func _exit_tree():
+	if is_instance_valid(mic_player):
+		mic_player.stop()
+	var bus := AudioServer.get_bus_index("BreathInput")
+	if bus >= 0:
+		AudioServer.remove_bus(bus)
