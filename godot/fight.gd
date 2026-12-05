@@ -188,6 +188,7 @@ func _process(delta):
 	update_clinch(delta)
 	update_player_hands(delta)
 	update_enemy(delta)
+	update_boxing_steps(delta)
 	update_down(delta)
 	update_limp_pose(delta)
 	update_enemy_gloves()
@@ -199,8 +200,8 @@ func _process(delta):
 	stamina = minf(100.0, stamina + delta * 7.0)
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
 	if is_instance_valid(boxer) and not knocked_down:
-		boxer.rotation.x = lerpf(boxer.rotation.x, -reaction * 0.22, minf(delta * 9.0,1.0))
-		boxer.rotation.z = lerpf(boxer.rotation.z, 0.0, minf(delta * 7.0,1.0))
+		boxer.rotation.x = lerpf(boxer.rotation.x, -reaction * 0.22 + gait_blend * gait_direction * 0.035, minf(delta * 9.0,1.0))
+		boxer.rotation.z = lerpf(boxer.rotation.z, sin(gait_phase)*gait_blend*0.025, minf(delta * 7.0,1.0))
 	if is_instance_valid(combat_label):
 		combat_label.text = "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
 		if player_health <= 0.0:
@@ -648,24 +649,46 @@ func _exit_tree():
 	if bus >= 0:
 		AudioServer.remove_bus(bus)
 
+var gait_phase: float = 0.0
+var gait_blend: float = 0.0
+var gait_direction: float = 1.0
+
 func update_gait(backward: bool):
-	if animator != null and not animator.active:
-		return
-	if animator == null or not animator.has_animation("walk"):
-		return
-	var speed := enemy_velocity.length()
-	if speed < 0.08:
-		stop_gait()
-		return
-	if not gait_active:
-		animator.play("walk",0.15)
-		gait_active = true
-	animator.speed_scale = clampf(speed / 0.85,0.2,1.3) * (-1.0 if backward else 1.0)
+	gait_direction = -1.0 if backward else 1.0
+	gait_active = enemy_velocity.length() > 0.045
+
 func stop_gait():
-	if gait_active and animator != null:
-		animator.pause()
-		animator.speed_scale = 1.0
 	gait_active = false
+
+func update_boxing_steps(delta: float):
+	if not is_instance_valid(skeleton) or knocked_down:
+		return
+	var speed := enemy_velocity.length() if gait_active else 0.0
+	gait_blend = move_toward(gait_blend,clampf(speed/0.55,0.0,1.0),delta*5.0)
+	gait_phase = fposmod(gait_phase+speed*delta*TAU/0.42,TAU)
+	for side in ["Left","Right"]:
+		var thigh := bone_index(str(side)+"UpLeg")
+		var shin := bone_index(str(side)+"Leg")
+		var foot := bone_index(str(side)+"Foot")
+		if thigh < 0 or shin < 0 or foot < 0:
+			continue
+		skeleton.reset_bone_pose(thigh)
+		skeleton.reset_bone_pose(shin)
+		skeleton.reset_bone_pose(foot)
+		skeleton.force_update_all_bone_transforms()
+		var lateral := 1.0 if side == "Left" else -1.0
+		var cycle := gait_phase+(PI if side == "Left" else 0.0)
+		var swing := sin(cycle)*0.10*gait_blend*gait_direction
+		var lift := maxf(0.0,cos(cycle))*0.045*gait_blend
+		var hip := skeleton.to_global(skeleton.get_bone_global_pose(thigh).origin)
+		var knee := skeleton.to_global(skeleton.get_bone_global_pose(shin).origin)
+		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
+		var basis := boxer.global_transform.basis.orthonormalized()
+		var stagger := lateral*float(opponent_stance)*0.075
+		var target := ankle+basis*Vector3(lateral*0.035,lift+0.025,stagger+swing)
+		var knee_target := knee+basis*Vector3(lateral*0.015,0.015,0.065+swing*0.45)
+		aim_bone(thigh,shin,knee_target)
+		aim_bone(shin,foot,target)
 
 func toggle_clinch():
 	if clinch:
