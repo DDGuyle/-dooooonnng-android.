@@ -4,6 +4,8 @@ var boxer: Node3D
 var animator: AnimationPlayer
 var elapsed := 0.0
 var moving := false
+var skeleton: Skeleton3D
+var guard := true
 var neutral := Vector3.ZERO
 var calibrated := false
 var stance := 1
@@ -56,12 +58,17 @@ func _ready():
 			animator.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
 			animator.play("walk")
 			animator.pause()
+		var rigs := boxer.find_children("*", "Skeleton3D", true, false)
+		if not rigs.is_empty():
+			skeleton = rigs[0] as Skeleton3D
+			add_glove("LeftHand")
+			add_glove("RightHand")
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -69,6 +76,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Стойка": b.pressed.connect(func(): guard = not guard)
 			"Шаги": b.pressed.connect(toggle_walk)
 			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	var note := Label.new()
@@ -89,6 +97,8 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	if is_instance_valid(skeleton) and not moving:
+		apply_guard()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
@@ -128,3 +138,36 @@ func toggle_walk():
 		animator.play("walk")
 	else:
 		animator.pause()
+
+func add_glove(bone_name: String):
+	var idx := skeleton.find_bone(bone_name)
+	if idx < 0:
+		return
+	var attachment := BoneAttachment3D.new()
+	attachment.bone_name = bone_name
+	skeleton.add_child(attachment)
+	var unit := skeleton.global_transform.basis.get_scale().y
+	if unit < 0.00001:
+		return
+	var glove := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radius = 0.065 / unit
+	shape.height = 0.20 / unit
+	glove.mesh = shape
+	glove.position.y = 0.065 / unit
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#1748bd")
+	mat.roughness = 0.48
+	glove.material_override = mat
+	attachment.add_child(glove)
+func apply_guard():
+	for side in ["Left", "Right"]:
+		var arm := skeleton.find_bone(side + "Arm")
+		var fore := skeleton.find_bone(side + "ForeArm")
+		var sign_side := 1.0 if side == "Left" else -1.0
+		if arm >= 0:
+			var rest := skeleton.get_bone_rest(arm).basis.get_rotation_quaternion()
+			skeleton.set_bone_pose_rotation(arm, rest * Quaternion(Vector3.RIGHT, -0.65 if guard else 0.0))
+		if fore >= 0:
+			var rest := skeleton.get_bone_rest(fore).basis.get_rotation_quaternion()
+			skeleton.set_bone_pose_rotation(fore, rest * Quaternion(Vector3.FORWARD, sign_side * 1.15 if guard else 0.0))
