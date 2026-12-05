@@ -244,24 +244,24 @@ func toggle_walk():
 func add_glove(bone_name: String):
 	var idx := skeleton.find_bone(bone_name)
 	if idx < 0:
+		for i in range(skeleton.get_bone_count()):
+			if skeleton.get_bone_name(i).to_lower().ends_with(bone_name.to_lower()):
+				idx = i
+				break
+	if idx < 0:
 		return
 	var attachment := BoneAttachment3D.new()
-	attachment.bone_name = bone_name
+	attachment.bone_name = skeleton.get_bone_name(idx)
 	skeleton.add_child(attachment)
 	var unit := skeleton.global_transform.basis.get_scale().y
 	if unit < 0.00001:
 		return
-	var glove := MeshInstance3D.new()
-	var shape := SphereMesh.new()
-	shape.radius = 0.065 / unit
-	shape.height = 0.20 / unit
-	glove.mesh = shape
-	glove.position.y = 0.065 / unit
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#1748bd")
-	mat.roughness = 0.48
-	glove.material_override = mat
+	var glove := glove_model(Color("#1748bd"),-1.0 if "left" in bone_name.to_lower() else 1.0)
 	attachment.add_child(glove)
+	glove.scale = Vector3.ONE / unit
+	glove.rotation.x = PI / 2.0
+	glove.position.y = 0.06 / unit
+
 func apply_guard():
 	for side in ["Left", "Right"]:
 		var arm := skeleton.find_bone(side + "Arm")
@@ -300,28 +300,24 @@ func create_player_hands():
 		var pivot := Node3D.new()
 		camera.add_child(pivot)
 		fists.append(pivot)
-		var glove := MeshInstance3D.new()
-		var shape := SphereMesh.new()
-		shape.radius = 0.095
-		shape.height = 0.25
-		glove.mesh = shape
-		glove.scale = Vector3(1.0,0.85,1.15)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color("#c51d29")
-		mat.roughness = 0.48
-		glove.material_override = mat
-		pivot.add_child(glove)
-		var arm := MeshInstance3D.new()
-		var tube := CapsuleMesh.new()
-		tube.radius = 0.048
-		tube.height = 0.36
-		arm.mesh = tube
-		arm.rotation.x = 0.85
-		arm.position = Vector3(0,-0.17,0.13)
+		var side := -1.0 if i == 0 else 1.0
+		pivot.add_child(glove_model(Color("#c51d29"),side))
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = Color("#999999")
+		skin.roughness = 0.86
+		var arm := MeshInstance3D.new()
+		var tube := CylinderMesh.new()
+		tube.top_radius = 0.037
+		tube.bottom_radius = 0.066
+		tube.height = 0.32
+		tube.radial_segments = 20
+		arm.mesh = tube
 		arm.material_override = skin
 		pivot.add_child(arm)
+		arm.name = "Forearm"
+		var elbow := Vector3(side*0.14,-0.43,0.28)
+		position_forearm(arm,elbow)
+
 func update_player_hands(delta: float):
 	for i in range(fists.size()):
 		var side := -1.0 if i == 0 else 1.0
@@ -337,6 +333,10 @@ func update_player_hands(delta: float):
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
 		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.62 if lead else -0.49) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
+		fists[i].rotation.x = -0.15 + reach * (0.25 if body_shot[i] else -0.22)
+		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
+		var elbow := Vector3(side * (0.13 + reach * 0.13),-0.38 + reach * 0.17,0.25 + reach * 0.28)
+		position_forearm(fists[i].get_node("Forearm") as MeshInstance3D,elbow)
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
@@ -792,3 +792,45 @@ func update_crowd(delta: float):
 		for i in range(2,4):
 			var arm := person.get_child(i) as Node3D
 			arm.rotation.x = -0.15 - minf(crowd_excitement,2.0)*(0.65+0.25*wave)
+
+func glove_model(tint: Color, side: float) -> Node3D:
+	var root := Node3D.new()
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = tint
+	leather.roughness = 0.58
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = tint.darkened(0.35)
+	trim.roughness = 0.75
+	glove_lobe(root,Vector3(0,0.015,-0.045),Vector3(0.098,0.108,0.126),leather)
+	glove_lobe(root,Vector3(-side*0.064,-0.028,0.005),Vector3(0.047,0.065,0.077),leather)
+	glove_lobe(root,Vector3(0,-0.025,0.065),Vector3(0.077,0.075,0.09),trim)
+	var cuff := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.068
+	mesh.bottom_radius = 0.073
+	mesh.height = 0.085
+	mesh.radial_segments = 20
+	cuff.mesh = mesh
+	cuff.material_override = leather
+	root.add_child(cuff)
+	cuff.rotation.x = PI/2.0
+	cuff.position.z = 0.12
+	return root
+func glove_lobe(parent: Node3D,pos: Vector3,radii: Vector3,mat: Material):
+	var part := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 20
+	mesh.rings = 12
+	part.mesh = mesh
+	part.material_override = mat
+	parent.add_child(part)
+	part.position = pos
+	part.scale = radii
+func position_forearm(arm: MeshInstance3D, elbow: Vector3):
+	var wrist := Vector3(0,-0.025,0.15)
+	var axis := wrist - elbow
+	arm.position = (wrist + elbow)*0.5
+	arm.quaternion = Quaternion(Vector3.UP,axis.normalized())
+	arm.scale = Vector3(1,axis.length()/0.32,1)
