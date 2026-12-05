@@ -355,20 +355,49 @@ func create_player_hands():
 func update_player_hands(delta: float):
 	for i in range(fists.size()):
 		var side := -1.0 if i == 0 else 1.0
-		var reach := 0.0
+		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
+		var duration := 0.34 if lead else 0.43
+		if hooks[i]:
+			duration = 0.52
+		elif uppercuts[i]:
+			duration = 0.49
+		var phase := 0.0
 		if strike[i] >= 0.0:
 			strike[i] += delta
-			if strike[i] >= 0.19 and not landed[i]:
-				landed[i] = true
-				register_hit(i)
-			reach = sin(clampf(strike[i] / 0.42,0.0,1.0) * PI)
-			if strike[i] >= 0.42:
-				strike[i] = -1.0
-		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
-		fists[i].position = Vector3(side * (0.17 - reach * (0.15 if hooks[i] else 0.07)), -0.30 + reach * (-0.12 if body_shot[i] else (0.30 if uppercuts[i] else 0.14)), (-0.78 if lead else -0.69) - reach * 0.55)
-		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
-		fists[i].rotation.x = -0.15 + reach * (0.25 if body_shot[i] else -0.22)
-		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
+			phase = clampf(strike[i]/duration,0.0,1.0)
+		var guard_pos := Vector3(side*0.19,-0.25,-0.43 if lead else -0.37)
+		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
+		var impact := Vector3(side*0.065,-0.12,-0.57)
+		var arc := Vector3.ZERO
+		if hooks[i]:
+			windup = guard_pos + Vector3(side*0.13,-0.025,0.08)
+			impact = Vector3(-side*0.09,-0.13,-0.46)
+			arc = Vector3(side*0.12,0.025,-0.045)
+		elif uppercuts[i]:
+			windup = guard_pos + Vector3(side*0.025,-0.19,0.055)
+			impact = Vector3(side*0.065,0.025,-0.47)
+			arc = Vector3(0,-0.07,-0.08)
+		elif body_shot[i]:
+			impact.y = -0.40
+		var reach := 0.0
+		var pos := guard_pos
+		if phase > 0.0 and phase < 0.18:
+			pos = guard_pos.lerp(windup,smoothstep(0.0,0.18,phase))
+		elif phase >= 0.18 and phase < 0.56:
+			reach = smoothstep(0.18,0.56,phase)
+			pos = windup.lerp(impact,reach)+arc*sin(PI*reach)
+		elif phase >= 0.56:
+			reach = 1.0-smoothstep(0.56,1.0,phase)
+			pos = guard_pos.lerp(impact,reach)
+		fists[i].position = pos
+		fists[i].rotation.y = -side*reach*(1.15 if hooks[i] else 0.10)
+		fists[i].rotation.x = -0.10+reach*(-0.85 if uppercuts[i] else 0.12)
+		fists[i].rotation.z = side*(0.10+reach*(0.65 if hooks[i] else 0.12))
+		if strike[i] >= 0.0 and phase >= 0.56 and not landed[i]:
+			landed[i] = true
+			register_hit(i)
+		if phase >= 1.0:
+			strike[i] = -1.0
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
