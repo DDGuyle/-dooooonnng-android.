@@ -236,7 +236,7 @@ func _process(delta):
 		return
 	if punch_time >= 0.0:
 		punch_time += delta
-		if punch_time >= 0.58:
+		if punch_time >= (0.32 if enemy_feint else 0.58):
 			punch_time = -1.0
 	if is_instance_valid(skeleton) and not knocked_down:
 		apply_guard()
@@ -346,6 +346,8 @@ func update_enemy_gloves():
 		glove.scale = Vector3.ONE*0.85
 
 func enemy_contact() -> bool:
+	if enemy_feint:
+		return false
 	var key := "LeftHand" if punch_side == 1 else "RightHand"
 	if not enemy_gloves.has(key):
 		return false
@@ -411,8 +413,10 @@ func apply_guard():
 		var extension := 0.0
 		if punch_time >= 0.0 and lateral == float(punch_side):
 			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
+		if enemy_feint:
+			extension *= 0.35
 		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08,-0.24+extension*0.20,0.12+extension*0.25)
-		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.07,-0.02,0.29+extension*0.42)
+		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.07+defensive_bias*(1.0-extension),-0.02,0.29+extension*0.42)
 		if extension > 0.0:
 			var basis := boxer.global_transform.basis
 			if enemy_punch_kind == 1:
@@ -440,6 +444,7 @@ func test_punch():
 	enemy_punch_kind = 0
 	if gap < 0.82 and randf() < 0.55:
 		enemy_punch_kind = 1 if randf() < 0.65 else 2
+	enemy_feint = false
 	punch_time = 0.0
 	enemy_hit = false
 	var key := "LeftHand" if punch_side == 1 else "RightHand"
@@ -525,6 +530,8 @@ func update_player_hands(delta: float):
 		fists[i].rotation.z = side*(0.10+reach*(0.65 if hooks[i] else 0.12))
 		if phase >= 1.0:
 			strike[i] = -1.0
+			if not landed[i] and not clinch and not knocked_down and randf() < 0.55:
+				counter_delay = randf_range(0.16,0.28)
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
@@ -637,6 +644,10 @@ func _unhandled_input(event: InputEvent):
 				landed[hand] = false
 				stamina = maxf(0.0, stamina - (12.0 if hooks[hand] else 8.0))
 				strike[hand] = 0.0
+				if hand == 0:
+					recent_hands.x += 1.0
+				else:
+					recent_hands.y += 1.0
 				Input.vibrate_handheld(35)
 
 func segment_hits(start: Vector3, finish: Vector3, center: Vector3, radius: float) -> bool:
@@ -685,13 +696,20 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 
 	return true
 
+var enemy_feint: bool = false
+var counter_delay: float = -1.0
+var recent_hands: Vector2 = Vector2.ZERO
+var defensive_bias: float = 0.0
 var combo_remaining: int = 0
 var combo_recovery: float = 0.0
 
 func update_enemy(delta: float):
 	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
 		combo_remaining = 0
+		counter_delay = -1.0
 		return
+	recent_hands = recent_hands.move_toward(Vector2.ZERO,delta*0.18)
+	defensive_bias = lerpf(defensive_bias,clampf((recent_hands.x-recent_hands.y)*0.018,-0.09,0.09),minf(delta*3.0,1.0))
 	enemy_energy = minf(100.0, enemy_energy + delta * (8.0 if combo_recovery > 0.0 else 5.0))
 	combo_recovery = maxf(0.0,combo_recovery-delta)
 	var offset := camera.global_position - boxer.global_position
@@ -705,6 +723,15 @@ func update_enemy(delta: float):
 		return
 	if moving:
 		return
+	if counter_delay >= 0.0:
+		counter_delay -= delta
+		if counter_delay <= 0.0:
+			counter_delay = -1.0
+			if distance < 0.95 and enemy_energy >= 18.0 and combo_recovery <= 0.0:
+				enemy_energy -= 12.0
+				test_punch()
+				ai_wait = 0.9
+				return
 	var desired := Vector3.ZERO
 	if enemy_energy < 22.0 or combo_recovery > 0.0:
 		if distance < 1.05:
@@ -740,6 +767,12 @@ func update_enemy(delta: float):
 		ai_wait = randf_range(0.75,1.65)
 		guard = true
 		if distance < 1.05 and enemy_energy >= 24.0 and randf() < 0.75:
+			if enemy_energy >= 40.0 and randf() < 0.18:
+				enemy_energy -= 4.0
+				test_punch()
+				enemy_feint = true
+				ai_wait = 0.20
+				return
 			var count := 1
 			if enemy_energy >= 65.0:
 				count = randi_range(2,3)
