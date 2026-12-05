@@ -39,6 +39,8 @@ var enemy_hit := false
 var sound_bank := {}
 var crowd: Array[Node3D] = []
 var crowd_clock := 0.0
+var graphics_quality := 1
+var crowd_tick := 0.0
 var crowd_excitement := 0.0
 var step_clock := 0.0
 var breath_clock := 0.0
@@ -63,9 +65,12 @@ var stance := 1
 var opponent_stance := 1
 func _ready():
 	init_sounds()
-	create_crowd()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
+	graphics_quality = clampi(int(cfg.get_value("graphics","quality",1)),0,2)
+	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
+	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
+	create_crowd()
 	stance = int(cfg.get_value("boxing","stance",1))
 	var choice := int(cfg.get_value("boxing","opponent",0))
 	opponent_stance = (1 if randf() < 0.5 else -1) if choice == 0 else (1 if choice == 1 else -1)
@@ -752,7 +757,7 @@ func create_crowd():
 		mat.albedo_color = Color(shade,shade,shade)
 		materials.append(mat)
 	for side in range(4):
-		for row in range(2):
+		for row in range(1 if graphics_quality == 0 else 2):
 			for seat in range(9):
 				var person := Node3D.new()
 				add_child(person)
@@ -782,6 +787,10 @@ func crowd_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3):
 func update_crowd(delta: float):
 	crowd_clock += delta
 	crowd_excitement = move_toward(crowd_excitement,0.0,delta*0.65)
+	crowd_tick += delta
+	if crowd_tick < (0.066 if graphics_quality == 0 else 0.033):
+		return
+	crowd_tick = 0.0
 	for person in crowd:
 		var phase: float = person.get_meta("phase")
 		var base: float = person.get_meta("base_y")
@@ -846,7 +855,7 @@ func create_arena_lighting():
 		spot.spot_range = 12.0
 		spot.spot_angle = 43.0
 		spot.spot_angle_attenuation = 0.65
-		spot.shadow_enabled = i == 0
+		spot.shadow_enabled = i == 0 and graphics_quality > 0
 		var housing := MeshInstance3D.new()
 		var cylinder := CylinderMesh.new()
 		cylinder.top_radius = 0.21
