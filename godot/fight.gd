@@ -188,6 +188,7 @@ func _process(delta):
 	update_clinch(delta)
 	update_player_hands(delta)
 	update_enemy(delta)
+	update_body_weight()
 	update_boxing_steps(delta)
 	update_down(delta)
 	update_limp_pose(delta)
@@ -664,6 +665,46 @@ var foot_locks: Dictionary = {}
 var foot_origins: Dictionary = {}
 var foot_destinations: Dictionary = {}
 var foot_swinging: Dictionary = {}
+
+func pose_body_bone(index: int, yaw: float, lean: float, roll: float):
+	if index < 0:
+		return
+	skeleton.reset_bone_pose(index)
+	var rest := skeleton.get_bone_pose_rotation(index)
+	var global_basis := skeleton.get_bone_global_pose(index).basis.orthonormalized()
+	var world_basis := skeleton.global_transform.basis.orthonormalized()*global_basis
+	var body_basis := boxer.global_transform.basis.orthonormalized()
+	var local_axis := world_basis.inverse()*body_basis
+	var turn := Quaternion(local_axis*Vector3.UP,yaw)
+	var pitch := Quaternion(local_axis*Vector3.RIGHT,lean)
+	var tilt := Quaternion(local_axis*Vector3.FORWARD,roll)
+	skeleton.set_bone_pose_rotation(index,(rest*turn*pitch*tilt).normalized())
+	skeleton.force_update_all_bone_transforms()
+
+func update_body_weight():
+	if not is_instance_valid(skeleton) or knocked_down:
+		return
+	var drive := 0.0
+	if punch_time >= 0.0:
+		drive = sin(clampf(punch_time/0.58,0.0,1.0)*PI)
+	var rear := punch_side != opponent_stance
+	var twist := float(punch_side)*drive*(0.30 if rear else 0.14)
+	var sway := sin(gait_phase)*gait_blend
+	var hips := bone_index("Hips")
+	if hips >= 0:
+		skeleton.reset_bone_pose(hips)
+		var base := skeleton.get_bone_pose_position(hips)
+		var shift := boxer.global_transform.basis.orthonormalized()*Vector3(sway*0.025,-0.025-absf(sway)*0.008,drive*0.025)
+		var parent := skeleton.get_bone_parent(hips)
+		var local_shift := skeleton.global_transform.basis.inverse()*shift
+		if parent >= 0:
+			local_shift = skeleton.get_bone_global_pose(parent).basis.inverse()*local_shift
+		skeleton.set_bone_pose_position(hips,base+local_shift)
+		pose_body_bone(hips,twist*0.35,0.025,sway*0.025)
+		skeleton.set_bone_pose_position(hips,base+local_shift)
+		skeleton.force_update_all_bone_transforms()
+	pose_body_bone(bone_index("Spine"),twist*0.35,drive*0.035,-sway*0.015)
+	pose_body_bone(bone_index("Spine1"),twist*0.30,drive*0.025,0.0)
 
 func update_boxing_steps(delta: float):
 	if not is_instance_valid(skeleton) or knocked_down:
