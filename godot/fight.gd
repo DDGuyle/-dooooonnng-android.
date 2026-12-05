@@ -33,7 +33,7 @@ var mic_requested := false
 var rising := false
 var player_health := 100.0
 var enemy_energy := 100.0
-var ai_enabled := true
+var ai_enabled := false
 var ai_wait := 1.0
 var enemy_hit := false
 var sound_bank := {}
@@ -80,7 +80,7 @@ func _ready():
 	env.environment.background_color = Color("#090909")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#aaaaaa")
-	env.environment.ambient_light_energy = 0.22
+	env.environment.ambient_light_energy = 0.48
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	add_child(env)
 	create_arena_lighting()
@@ -104,7 +104,7 @@ func _ready():
 			box(Vector3(0,y,side),Vector3(6.2,0.045,0.045),Color("#dddddd"))
 	camera = Camera3D.new()
 	camera.position = Vector3(0,1.65,2.1)
-	camera.fov = 75
+	camera.fov = 85
 	add_child(camera)
 	camera.current = true
 	create_player_hands()
@@ -119,12 +119,13 @@ func _ready():
 			var factor := 1.8 / bounds.size.y
 			boxer.scale = Vector3.ONE * factor
 			boxer.position.y = -bounds.position.y * factor
+			print("BOXER bounds=",bounds," scale=",factor," position=",boxer.position)
 		standing_y = boxer.position.y
 		animator = find_animator(boxer)
 		if animator != null and animator.has_animation("walk"):
 			animator.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
-			animator.play("walk")
-			animator.pause()
+			animator.stop()
+			animator.active = false
 		var rigs := boxer.find_children("*", "Skeleton3D", true, false)
 		if not rigs.is_empty():
 			skeleton = rigs[0] as Skeleton3D
@@ -135,10 +136,10 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","В меню"]:
+	for title in ["Калибровка","Микрофон","В меню"]:
 		var b := Button.new()
 		b.text = title
-		b.custom_minimum_size = Vector2(200,64)
+		b.custom_minimum_size = Vector2(120,42)
 		panel.add_child(b)
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
@@ -151,7 +152,7 @@ func _ready():
 			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	var note := Label.new()
 	note.text = "Тест модели Grab3D" if boxer != null else "Модель не найдена"
-	panel.add_child(note)
+	# Debug model label intentionally hidden.
 	combat_label = Label.new()
 	panel.add_child(combat_label)
 func box(pos: Vector3, dimensions: Vector3, color: Color):
@@ -168,6 +169,7 @@ func box(pos: Vector3, dimensions: Vector3, color: Color):
 func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
+	ai_enabled = calibrated
 func _process(delta):
 	update_sounds(delta)
 	update_crowd(delta)
@@ -202,7 +204,7 @@ func _process(delta):
 		punch_time += delta
 		if punch_time >= 0.58:
 			punch_time = -1.0
-	if is_instance_valid(skeleton) and not moving and not gait_active and not knocked_down:
+	if false and is_instance_valid(skeleton) and not moving and not gait_active and not knocked_down:
 		apply_guard()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
@@ -305,7 +307,9 @@ func create_player_hands():
 		camera.add_child(pivot)
 		fists.append(pivot)
 		var side := -1.0 if i == 0 else 1.0
-		pivot.add_child(glove_model(Color("#c51d29"),side))
+		var glove := glove_model(Color("#c51d29"),side)
+		pivot.add_child(glove)
+		glove.scale = Vector3.ONE * 0.78
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = Color("#999999")
 		skin.roughness = 0.86
@@ -335,7 +339,7 @@ func update_player_hands(delta: float):
 			if strike[i] >= 0.42:
 				strike[i] = -1.0
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
-		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.62 if lead else -0.49) - reach * 0.55)
+		fists[i].position = Vector3(side * (0.17 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.78 if lead else -0.69) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
 		fists[i].rotation.x = -0.15 + reach * (0.25 if body_shot[i] else -0.22)
 		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
@@ -515,6 +519,8 @@ func _exit_tree():
 		AudioServer.remove_bus(bus)
 
 func update_gait(backward: bool):
+	if animator != null and not animator.active:
+		return
 	if animator == null or not animator.has_animation("walk"):
 		return
 	var speed := enemy_velocity.length()
