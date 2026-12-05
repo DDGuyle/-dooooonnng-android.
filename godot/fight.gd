@@ -4,6 +4,13 @@ var fists: Array[Node3D] = []
 var strike: Array[float] = [-1.0,-1.0]
 var hooks: Array[bool] = [false,false]
 var touches := {}
+var health := 100.0
+var stamina := 100.0
+var landed: Array[bool] = [false,false]
+var body_shot: Array[bool] = [false,false]
+var reaction := 0.0
+var combat_label: Label
+var knocked_down := false
 var boxer: Node3D
 var animator: AnimationPlayer
 var elapsed := 0.0
@@ -91,6 +98,8 @@ func _ready():
 	var note := Label.new()
 	note.text = "Тест модели Grab3D" if boxer != null else "Модель не найдена"
 	panel.add_child(note)
+	combat_label = Label.new()
+	panel.add_child(combat_label)
 func box(pos: Vector3, dimensions: Vector3, color: Color):
 	var mesh := MeshInstance3D.new()
 	var shape := BoxMesh.new()
@@ -107,6 +116,14 @@ func calibrate():
 	calibrated = neutral.length() > 0.1
 func _process(delta):
 	update_player_hands(delta)
+	stamina = minf(100.0, stamina + delta * 7.0)
+	reaction = move_toward(reaction, 0.0, delta * 3.0)
+	if is_instance_valid(boxer):
+		boxer.rotation.x = lerpf(boxer.rotation.x, -1.45 if knocked_down else -reaction * 0.22, minf(delta * 9.0,1.0))
+	if is_instance_valid(combat_label):
+		combat_label.text = "Противник: %d | Силы: %d" % [int(health),int(stamina)]
+		if knocked_down:
+			combat_label.text += " | НОКДАУН"
 	if punch_time >= 0.0:
 		punch_time += delta
 		if punch_time >= 0.58:
@@ -236,11 +253,14 @@ func update_player_hands(delta: float):
 		var reach := 0.0
 		if strike[i] >= 0.0:
 			strike[i] += delta
+			if strike[i] >= 0.19 and not landed[i]:
+				landed[i] = true
+				register_hit(i)
 			reach = sin(clampf(strike[i] / 0.42,0.0,1.0) * PI)
 			if strike[i] >= 0.42:
 				strike[i] = -1.0
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
-		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * 0.23, (-0.62 if lead else -0.49) - reach * 0.55)
+		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.62 if lead else -0.49) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
 func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch:
@@ -250,7 +270,30 @@ func _unhandled_input(event: InputEvent):
 			var start: Vector2 = touches[event.index]
 			touches.erase(event.index)
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
-			if strike[hand] < 0.0:
+			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down:
 				hooks[hand] = absf(event.position.x - start.x) > 65.0
+				body_shot[hand] = event.position.y - start.y > 65.0
+				landed[hand] = false
+				stamina = maxf(0.0, stamina - (12.0 if hooks[hand] else 8.0))
 				strike[hand] = 0.0
 				Input.vibrate_handheld(35)
+
+func register_hit(hand: int):
+	if not is_instance_valid(boxer) or knocked_down:
+		return
+	var target := boxer.global_position + Vector3(0,1.15 if body_shot[hand] else 1.65,0)
+	var local := camera.to_local(target)
+	if local.z > -0.25 or local.z < -1.35 or absf(local.x) > 0.48:
+		return
+	var damage := (12.0 if hooks[hand] else 8.0) * (0.8 if body_shot[hand] else 1.0)
+	damage *= 0.55 + stamina * 0.0045
+	if guard and not body_shot[hand]:
+		damage *= 0.55
+	health = maxf(0.0, health - damage)
+	reaction = 1.0
+	Input.vibrate_handheld(60)
+	if health <= 0.0:
+		knocked_down = true
+		moving = false
+		if animator != null:
+			animator.pause()
