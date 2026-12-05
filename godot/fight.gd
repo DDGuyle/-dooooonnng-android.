@@ -660,35 +660,72 @@ func update_gait(backward: bool):
 func stop_gait():
 	gait_active = false
 
+var foot_locks: Dictionary = {}
+var foot_origins: Dictionary = {}
+var foot_destinations: Dictionary = {}
+var foot_swinging: Dictionary = {}
+
 func update_boxing_steps(delta: float):
 	if not is_instance_valid(skeleton) or knocked_down:
+		foot_locks.clear()
+		foot_swinging.clear()
 		return
 	var speed := enemy_velocity.length() if gait_active else 0.0
 	gait_blend = move_toward(gait_blend,clampf(speed/0.55,0.0,1.0),delta*5.0)
-	gait_phase = fposmod(gait_phase+speed*delta*TAU/0.42,TAU)
+	gait_phase = fposmod(gait_phase+maxf(speed,0.18 if gait_blend>0.02 else 0.0)*delta*TAU/0.42,TAU)
 	for side in ["Left","Right"]:
-		var thigh := bone_index(str(side)+"UpLeg")
-		var shin := bone_index(str(side)+"Leg")
-		var foot := bone_index(str(side)+"Foot")
+		var key: String = str(side)
+		var thigh := bone_index(key+"UpLeg")
+		var shin := bone_index(key+"Leg")
+		var foot := bone_index(key+"Foot")
 		if thigh < 0 or shin < 0 or foot < 0:
 			continue
 		skeleton.reset_bone_pose(thigh)
 		skeleton.reset_bone_pose(shin)
 		skeleton.reset_bone_pose(foot)
 		skeleton.force_update_all_bone_transforms()
-		var lateral := 1.0 if side == "Left" else -1.0
-		var cycle := gait_phase+(PI if side == "Left" else 0.0)
-		var swing := sin(cycle)*0.10*gait_blend*gait_direction
-		var lift := maxf(0.0,cos(cycle))*0.045*gait_blend
+		var lateral := 1.0 if key == "Left" else -1.0
 		var hip := skeleton.to_global(skeleton.get_bone_global_pose(thigh).origin)
 		var knee := skeleton.to_global(skeleton.get_bone_global_pose(shin).origin)
 		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
 		var basis := boxer.global_transform.basis.orthonormalized()
-		var stagger := lateral*float(opponent_stance)*0.075
-		var target := ankle+basis*Vector3(lateral*0.035,lift+0.025,stagger+swing)
-		var knee_target := knee+basis*Vector3(lateral*0.015,0.015,0.065+swing*0.45)
+		var neutral_foot := ankle+basis*Vector3(lateral*0.035,0.0,lateral*float(opponent_stance)*0.075)
+		neutral_foot.y = ankle.y
+		var cycle := fposmod(gait_phase/TAU+(0.5 if key == "Left" else 0.0),1.0)
+		var swinging := cycle < 0.42 and gait_blend > 0.02
+		if not foot_locks.has(key):
+			foot_locks[key] = neutral_foot
+		var target: Vector3 = foot_locks[key]
+		if swinging:
+			if not foot_swinging.get(key,false):
+				foot_origins[key] = target
+				foot_destinations[key] = neutral_foot+enemy_velocity*0.20
+			var origin: Vector3 = foot_origins[key]
+			var destination: Vector3 = foot_destinations[key]
+			var t := clampf(cycle/0.42,0.0,1.0)
+			target = origin.lerp(destination,smoothstep(0.0,1.0,t))
+			target.y += sin(t*PI)*0.045*gait_blend
+			foot_locks[key] = target
+		elif foot_swinging.get(key,false):
+			target = foot_destinations[key]
+			foot_locks[key] = target
+		elif speed < 0.045:
+			target = target.move_toward(neutral_foot,delta*0.12)
+			foot_locks[key] = target
+		foot_swinging[key] = swinging
+		var upper := hip.distance_to(knee)
+		var lower := knee.distance_to(ankle)
+		var axis := target-hip
+		var distance := clampf(axis.length(),absf(upper-lower)+0.001,maxf(absf(upper-lower)+0.002,upper+lower-0.002))
+		if axis.length_squared() < 0.000001 or upper < 0.001 or lower < 0.001:
+			continue
+		var direction := axis.normalized()
+		var along := (upper*upper-lower*lower+distance*distance)/(2.0*distance)
+		var bend := basis*Vector3(lateral*0.12,0,1)
+		bend = (bend-direction*bend.dot(direction)).normalized()
+		var knee_target := hip+direction*along+bend*sqrt(maxf(0.0,upper*upper-along*along))
 		aim_bone(thigh,shin,knee_target)
-		aim_bone(shin,foot,target)
+		aim_bone(shin,foot,hip+direction*distance)
 
 func toggle_clinch():
 	if clinch:
