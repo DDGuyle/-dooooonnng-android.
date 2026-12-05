@@ -346,17 +346,11 @@ func create_player_hands():
 		skin.albedo_color = Color("#999999")
 		skin.roughness = 0.86
 		var arm := MeshInstance3D.new()
-		var tube := CylinderMesh.new()
-		tube.top_radius = 0.045
-		tube.bottom_radius = 0.073
-		tube.height = 0.32
-		tube.radial_segments = 20
-		arm.mesh = tube
+		arm.mesh = anatomical_forearm()
 		arm.material_override = skin
-		pivot.add_child(arm)
-		arm.name = "Forearm"
-		var elbow := Vector3(side*0.14,-0.43,0.28)
-		position_forearm(arm,elbow)
+		camera.add_child(arm)
+		arm.name = "PlayerForearm"+str(i)
+		position_forearm(arm,Vector3(side*0.25,-0.58,-0.35),Vector3(side*0.17,-0.32,-0.60))
 
 func update_player_hands(delta: float):
 	for i in range(fists.size()):
@@ -375,11 +369,23 @@ func update_player_hands(delta: float):
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
 		fists[i].rotation.x = -0.15 + reach * (0.25 if body_shot[i] else -0.22)
 		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
-		var elbow := Vector3(side * 0.13,-0.32,0.27)
-		position_forearm(fists[i].get_node("Forearm") as MeshInstance3D,elbow)
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
-			fists[i].rotation.y = -side * 0.65
+			fists[i].rotation.y = -side * 0.65		var wrist := fists[i].transform * Vector3(0,-0.02,0.12)
+		var shoulder := Vector3(side*0.23,-0.34,0.04)
+		var line := wrist-shoulder
+		var distance := line.length()
+		if distance > 0.58:
+			fists[i].position -= line.normalized()*(distance-0.58)
+			wrist = fists[i].transform * Vector3(0,-0.02,0.12)
+			line = wrist-shoulder
+			distance = line.length()
+		var direction := line.normalized()
+		var bend := Vector3(side*0.35,-1,0)
+		bend = (bend-direction*bend.dot(direction)).normalized()
+		var elbow := shoulder + direction*(distance*0.5) + bend*sqrt(maxf(0.0,0.29*0.29-distance*distance*0.25))
+		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist)
+
 func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if handle_clinch_gesture(event):
@@ -878,12 +884,30 @@ func glove_lobe(parent: Node3D,pos: Vector3,radii: Vector3,mat: Material):
 	parent.add_child(part)
 	part.position = pos
 	part.scale = radii
-func position_forearm(arm: MeshInstance3D, elbow: Vector3):
-	var wrist := Vector3(0,-0.025,0.15)
-	var axis := wrist - elbow
-	arm.position = (wrist + elbow)*0.5
+func position_forearm(arm: MeshInstance3D, elbow: Vector3, wrist: Vector3):
+	var axis := wrist-elbow
+	arm.position = elbow
 	arm.quaternion = Quaternion(Vector3.UP,axis.normalized())
-	arm.scale = Vector3(1,axis.length()/0.32,1)
+	arm.scale = Vector3(1,axis.length()/0.29,1)
+
+func anatomical_forearm() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[Vector3] = [Vector3(0,0.038,0.042),Vector3(0.035,0.052,0.055),Vector3(0.075,0.057,0.049),Vector3(0.12,0.049,0.044),Vector3(0.19,0.039,0.034),Vector3(0.25,0.031,0.027),Vector3(0.29,0.030,0.025)]
+	for j in range(rings.size()-1):
+		for k in range(24):
+			var a := forearm_vertex(rings[j],k)
+			var b := forearm_vertex(rings[j],k+1)
+			var c := forearm_vertex(rings[j+1],k)
+			var d := forearm_vertex(rings[j+1],k+1)
+			for vertex in [a,b,c,b,d,c]:
+				surface.add_vertex(vertex)
+	surface.generate_normals()
+	return surface.commit()
+
+func forearm_vertex(ring: Vector3, segment: int) -> Vector3:
+	var angle := TAU*float(segment)/24.0
+	return Vector3(cos(angle)*ring.y,ring.x,sin(angle)*ring.z)
 
 func create_arena_lighting():
 	var positions: Array[Vector3] = [Vector3(-2.6,5.5,2.1),Vector3(2.6,5.5,-2.1)]
