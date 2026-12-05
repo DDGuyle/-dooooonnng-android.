@@ -132,6 +132,7 @@ func _ready():
 			skeleton = rigs[0] as Skeleton3D
 			# Keep original bind pose and geometry during scale diagnosis.
 			skeleton.reset_bone_poses()
+			apply_guard()
 			print("BOXER hips=",skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin if skeleton.find_bone("Hips") >= 0 else Vector3.ZERO)
 	var ui := CanvasLayer.new()
 	add_child(ui)
@@ -213,7 +214,7 @@ func _process(delta):
 		punch_time += delta
 		if punch_time >= 0.58:
 			punch_time = -1.0
-	if false and is_instance_valid(skeleton) and not moving and not gait_active and not knocked_down:
+	if is_instance_valid(skeleton) and not knocked_down:
 		apply_guard()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
@@ -277,23 +278,45 @@ func add_glove(bone_name: String):
 	glove.rotation.x = PI / 2.0
 	glove.position.y = 0.06 / unit
 
+func bone_index(suffix: String) -> int:
+	for i in range(skeleton.get_bone_count()):
+		if skeleton.get_bone_name(i).to_lower().ends_with(suffix.to_lower()):
+			return i
+	return -1
+
+func aim_bone(index: int, child: int, target: Vector3):
+	if index < 0 or child < 0:
+		return
+	var pose := skeleton.get_bone_global_pose(index)
+	var direction := skeleton.get_bone_global_pose(child).origin - pose.origin
+	var desired := skeleton.to_local(target) - pose.origin
+	if direction.length_squared() < 0.000001 or desired.length_squared() < 0.000001:
+		return
+	var correction := Quaternion(direction.normalized(),desired.normalized())
+	var parent := skeleton.get_bone_parent(index)
+	var parent_rotation := Quaternion.IDENTITY
+	if parent >= 0:
+		parent_rotation = skeleton.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
+	var rotation := parent_rotation.inverse() * correction * pose.basis.orthonormalized().get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(index,rotation.normalized())
+	skeleton.force_update_all_bone_transforms()
+
 func apply_guard():
-	for side in ["Left", "Right"]:
-		var arm := skeleton.find_bone(side + "Arm")
-		var fore := skeleton.find_bone(side + "ForeArm")
-		var sign_side := 1.0 if side == "Left" else -1.0
-		var lead := sign_side == float(opponent_stance)
+	for side in ["Left","Right"]:
+		var arm := bone_index(side+"Arm")
+		var fore := bone_index(side+"ForeArm")
+		var hand := bone_index(side+"Hand")
+		if arm < 0 or fore < 0 or hand < 0:
+			continue
+		var lateral := 1.0 if side == "Left" else -1.0
+		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(arm).origin)
 		var extension := 0.0
-		if punch_time >= 0.0 and sign_side == float(punch_side):
-			extension = sin(clampf((punch_time - 0.12) / 0.46, 0.0, 1.0) * PI)
-		var shoulder_angle := (-0.78 if lead else -0.57) if guard else 0.0
-		var elbow_angle := (1.05 if lead else 1.3) if guard else 0.0
-		if arm >= 0:
-			var rest := skeleton.get_bone_rest(arm).basis.get_rotation_quaternion()
-			skeleton.set_bone_pose_rotation(arm, rest * Quaternion(Vector3.RIGHT, shoulder_angle - extension * 0.8))
-		if fore >= 0:
-			var rest := skeleton.get_bone_rest(fore).basis.get_rotation_quaternion()
-			skeleton.set_bone_pose_rotation(fore, rest * Quaternion(Vector3.FORWARD, sign_side * elbow_angle * (1.0 - extension * 0.92)))
+		if punch_time >= 0.0 and lateral == float(punch_side):
+			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
+		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08,-0.24+extension*0.20,0.12+extension*0.25)
+		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.07,-0.02,0.29+extension*0.42)
+		aim_bone(arm,fore,elbow)
+		aim_bone(fore,hand,wrist)
 
 func test_punch():
 	if clinch:
@@ -427,7 +450,7 @@ func update_enemy(delta: float):
 		stop_gait()
 		if punch_time >= 0.32 and not enemy_hit:
 			enemy_hit = true
-			if distance < 1.35 and absf(camera.rotation.z) < 0.11:
+			if distance < 1.05 and absf(camera.rotation.z) < 0.11 and bone_index("LeftHand") >= 0 and bone_index("RightHand") >= 0:
 				player_health = maxf(0.0, player_health - (5.0 + enemy_energy * 0.035))
 				play_sound("hit", -2.0, camera.global_position)
 				Input.vibrate_handheld(90)
