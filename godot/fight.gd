@@ -6,6 +6,9 @@ var elapsed := 0.0
 var moving := false
 var skeleton: Skeleton3D
 var guard := true
+var punch_time := -1.0
+var punch_side := 1
+var next_side := 1
 var neutral := Vector3.ZERO
 var calibrated := false
 var stance := 1
@@ -68,7 +71,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -76,6 +79,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Удар": b.pressed.connect(test_punch)
 			"Стойка": b.pressed.connect(func(): guard = not guard)
 			"Шаги": b.pressed.connect(toggle_walk)
 			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
@@ -97,6 +101,10 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	if punch_time >= 0.0:
+		punch_time += delta
+		if punch_time >= 0.58:
+			punch_time = -1.0
 	if is_instance_valid(skeleton) and not moving:
 		apply_guard()
 	if moving and is_instance_valid(boxer):
@@ -165,9 +173,26 @@ func apply_guard():
 		var arm := skeleton.find_bone(side + "Arm")
 		var fore := skeleton.find_bone(side + "ForeArm")
 		var sign_side := 1.0 if side == "Left" else -1.0
+		var lead := sign_side == float(opponent_stance)
+		var extension := 0.0
+		if punch_time >= 0.0 and sign_side == float(punch_side):
+			extension = sin(clampf((punch_time - 0.12) / 0.46, 0.0, 1.0) * PI)
+		var shoulder_angle := (-0.78 if lead else -0.57) if guard else 0.0
+		var elbow_angle := (1.05 if lead else 1.3) if guard else 0.0
 		if arm >= 0:
 			var rest := skeleton.get_bone_rest(arm).basis.get_rotation_quaternion()
-			skeleton.set_bone_pose_rotation(arm, rest * Quaternion(Vector3.RIGHT, -0.65 if guard else 0.0))
+			skeleton.set_bone_pose_rotation(arm, rest * Quaternion(Vector3.RIGHT, shoulder_angle - extension * 0.8))
 		if fore >= 0:
 			var rest := skeleton.get_bone_rest(fore).basis.get_rotation_quaternion()
-			skeleton.set_bone_pose_rotation(fore, rest * Quaternion(Vector3.FORWARD, sign_side * 1.15 if guard else 0.0))
+			skeleton.set_bone_pose_rotation(fore, rest * Quaternion(Vector3.FORWARD, sign_side * elbow_angle * (1.0 - extension * 0.92)))
+
+func test_punch():
+	if punch_time >= 0.0 or not is_instance_valid(skeleton):
+		return
+	moving = false
+	if animator != null:
+		animator.pause()
+	guard = true
+	punch_side = opponent_stance * next_side
+	next_side = -next_side
+	punch_time = 0.0
