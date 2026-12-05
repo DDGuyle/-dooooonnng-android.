@@ -1,6 +1,9 @@
 extends Node3D
 var camera: Camera3D
 var boxer: Node3D
+var animator: AnimationPlayer
+var elapsed := 0.0
+var moving := false
 var neutral := Vector3.ZERO
 var calibrated := false
 var stance := 1
@@ -43,12 +46,22 @@ func _ready():
 		add_child(boxer)
 		boxer.position = Vector3(0,0,-0.65)
 		boxer.rotation.y = 0.18 * opponent_stance
+		var bounds := model_bounds(boxer)
+		if bounds.size.y > 0.001:
+			var factor := 1.8 / bounds.size.y
+			boxer.scale = Vector3.ONE * factor
+			boxer.position.y = -bounds.position.y * factor
+		animator = find_animator(boxer)
+		if animator != null and animator.has_animation("walk"):
+			animator.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
+			animator.play("walk")
+			animator.pause()
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -56,6 +69,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Шаги": b.pressed.connect(toggle_walk)
 			"В меню": b.pressed.connect(func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	var note := Label.new()
 	note.text = "Тест модели Grab3D" if boxer != null else "Модель не найдена"
@@ -75,6 +89,9 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	if moving and is_instance_valid(boxer):
+		elapsed += delta
+		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
 	if not calibrated:
 		return
 	var diff := Input.get_gravity() - neutral
@@ -85,3 +102,29 @@ func _process(delta):
 	camera.position.x = lerpf(camera.position.x, lateral * 0.65, minf(1.0,delta*8))
 	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.22,minf(1.0,delta*8))
 	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.18,minf(1.0,delta*8))
+
+func find_animator(root: Node) -> AnimationPlayer:
+	if root is AnimationPlayer:
+		return root as AnimationPlayer
+	for child in root.get_children():
+		var found := find_animator(child)
+		if found != null:
+			return found
+	return null
+func model_bounds(root: Node3D) -> AABB:
+	var result := AABB()
+	var first := true
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		var local_box: AABB = (root.global_transform.affine_inverse() * mesh.global_transform) * mesh.get_aabb()
+		result = local_box if first else result.merge(local_box)
+		first = false
+	return result
+func toggle_walk():
+	if animator == null or not animator.has_animation("walk"):
+		return
+	moving = not moving
+	if moving:
+		animator.play("walk")
+	else:
+		animator.pause()
