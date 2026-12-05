@@ -57,6 +57,7 @@ var moving := false
 var skeleton: Skeleton3D
 var guard := true
 var punch_time := -1.0
+var enemy_punch_kind: int = 0
 var punch_side := 1
 var next_side := 1
 var neutral := Vector3.ZERO
@@ -363,7 +364,7 @@ func enemy_contact() -> bool:
 	var body := camera.global_position+Vector3(0,-0.42,0)
 	if not segment_hits(start,finish,head,0.19) and not segment_hits(start,finish,body,0.26):
 		return false
-	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035))
+	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035+(2.0 if enemy_punch_kind != 0 else 0.0)))
 	play_sound("hit",-2.0,finish)
 	Input.vibrate_handheld(90)
 	if player_health <= 0.0:
@@ -412,6 +413,14 @@ func apply_guard():
 			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
 		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08,-0.24+extension*0.20,0.12+extension*0.25)
 		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.07,-0.02,0.29+extension*0.42)
+		if extension > 0.0:
+			var basis := boxer.global_transform.basis
+			if enemy_punch_kind == 1:
+				elbow = shoulder+basis*Vector3(lateral*(0.08+extension*0.23),-0.24+extension*0.24,0.12+extension*0.12)
+				wrist = shoulder+basis*Vector3(-lateral*(0.07+extension*0.27),-0.02+extension*0.04,0.29+extension*0.20)
+			elif enemy_punch_kind == 2:
+				elbow = shoulder+basis*Vector3(lateral*0.08,-0.24-extension*0.05,0.12+extension*0.16)
+				wrist = shoulder+basis*Vector3(-lateral*0.07,-0.02+extension*0.22,0.29+extension*0.16)
 		aim_bone(arm,fore,elbow)
 		aim_bone(fore,hand,wrist)
 
@@ -427,6 +436,10 @@ func test_punch():
 	guard = true
 	punch_side = opponent_stance * next_side
 	next_side = -next_side
+	var gap := Vector2(camera.global_position.x-boxer.global_position.x,camera.global_position.z-boxer.global_position.z).length()
+	enemy_punch_kind = 0
+	if gap < 0.82 and randf() < 0.55:
+		enemy_punch_kind = 1 if randf() < 0.65 else 2
 	punch_time = 0.0
 	enemy_hit = false
 	var key := "LeftHand" if punch_side == 1 else "RightHand"
@@ -847,7 +860,7 @@ func update_body_weight():
 	if punch_time >= 0.0:
 		drive = sin(clampf(punch_time/0.58,0.0,1.0)*PI)
 	var rear := punch_side != opponent_stance
-	var twist := float(punch_side)*drive*(0.30 if rear else 0.14)
+	var twist := float(punch_side)*drive*(0.42 if enemy_punch_kind == 1 else (0.30 if rear else 0.14))
 	var sway := sin(gait_phase)*gait_blend
 	var hips := bone_index("Hips")
 	if hips >= 0:
