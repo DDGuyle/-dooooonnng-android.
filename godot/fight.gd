@@ -277,7 +277,7 @@ func update_enemy_gloves():
 	if not is_instance_valid(skeleton):
 		return
 	for side in ["Left","Right"]:
-		var key := side+"Hand"
+		var key: String = str(side)+"Hand"
 		if not enemy_gloves.has(key):
 			continue
 		var idx := bone_index(key)
