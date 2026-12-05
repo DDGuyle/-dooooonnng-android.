@@ -63,12 +63,19 @@ var neutral := Vector3.ZERO
 var filtered_tilt := Vector3.ZERO
 var uppercuts: Array[bool] = [false,false]
 var calibrated := false
+var touch_mode := false
+var touch_move: Vector2 = Vector2.ZERO
+var move_finger: int = -1
+var move_origin: Vector2 = Vector2.ZERO
 var stance := 1
 var opponent_stance := 1
 func _ready():
 	init_sounds()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
+	touch_mode = int(cfg.get_value("controls","mode",0)) == 1
+	calibrated = touch_mode
+	ai_enabled = touch_mode
 	graphics_quality = clampi(int(cfg.get_value("graphics","quality",1)),0,2)
 	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
 	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
@@ -172,6 +179,8 @@ func box(pos: Vector3, dimensions: Vector3, color: Color):
 	mesh.position = pos
 	add_child(mesh)
 func calibrate():
+	if touch_mode:
+		return
 	if calibrated:
 		calibrated = false
 		player_velocity = Vector3.ZERO
@@ -236,30 +245,33 @@ func _process(delta):
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
 	if not calibrated:
 		return
-	var gravity := Input.get_gravity()
-	var raw := gravity-neutral
-	if gravity_ready and delta > 0.0:
-		var rate := (gravity-previous_gravity)/maxf(delta,0.008)
-		if dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
-			if absf(rate.x) > 16.0 and absf(raw.x) > 1.4:
-				dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
-				dodge_time = 0.0
-			elif absf(rate.z) > 16.0 and absf(raw.z) > 1.4:
-				if raw.z > 0.0:
-					dodge_vector = Vector3(0,0.015,0.19)
+	var lateral := touch_move.x
+	var forward := -touch_move.y
+	if not touch_mode:
+		var gravity := Input.get_gravity()
+		var raw := gravity-neutral
+		if gravity_ready and delta > 0.0:
+			var rate := (gravity-previous_gravity)/maxf(delta,0.008)
+			if dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
+				if absf(rate.x) > 16.0 and absf(raw.x) > 1.4:
+					dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
 					dodge_time = 0.0
-				else:
-					dash_velocity = Vector3(0,0,-0.95)
+				elif absf(rate.z) > 16.0 and absf(raw.z) > 1.4:
+					if raw.z > 0.0:
+						dodge_vector = Vector3(0,0.015,0.19)
+						dodge_time = 0.0
+					else:
+						dash_velocity = Vector3(0,0,-0.95)
+						dodge_cooldown = 0.65
+						stamina -= 6.0
+				if dodge_time >= 0.0:
 					dodge_cooldown = 0.65
 					stamina -= 6.0
-			if dodge_time >= 0.0:
-				dodge_cooldown = 0.65
-				stamina -= 6.0
-	previous_gravity = gravity
-	gravity_ready = true
-	filtered_tilt = filtered_tilt.lerp(raw, minf(delta * 6.0,1.0))
-	var lateral := tilt_axis(filtered_tilt.x)
-	var forward := tilt_axis(-filtered_tilt.z)
+		previous_gravity = gravity
+		gravity_ready = true
+		filtered_tilt = filtered_tilt.lerp(raw, minf(delta * 6.0,1.0))
+		lateral = tilt_axis(filtered_tilt.x)
+		forward = tilt_axis(-filtered_tilt.z)
 	var desired_velocity := Vector3(lateral * 0.40,0,-forward * 0.55)
 	if dodge_time >= 0.0:
 		desired_velocity = Vector3.ZERO
@@ -549,6 +561,22 @@ func update_dodge(delta: float):
 	camera.position += dodge_offset
 
 func _unhandled_input(event: InputEvent):
+	if touch_mode and not player_down and not finished and not clinch:
+		var screen_size := get_viewport().get_visible_rect().size
+		if event is InputEventScreenTouch:
+			var point: Vector2 = event.position/screen_size
+			if event.pressed and move_finger < 0 and point.y > 0.84 and point.x > 0.30 and point.x < 0.70:
+				move_finger = event.index
+				move_origin = point
+				return
+			if not event.pressed and event.index == move_finger:
+				move_finger = -1
+				touch_move = Vector2.ZERO
+				return
+		elif event is InputEventScreenDrag and event.index == move_finger:
+			touch_move = ((event.position/screen_size-move_origin)/0.09).limit_length()
+			return
+
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if handle_clinch_gesture(event):
 			return
@@ -566,6 +594,22 @@ func _unhandled_input(event: InputEvent):
 		elif touches.has(event.index):
 			var start: Vector2 = touches[event.index]
 			touches.erase(event.index)
+			if touch_mode:
+				var viewport_size := get_viewport().get_visible_rect().size
+				var origin_norm := start/viewport_size
+				var swipe: Vector2 = (event.position-start)/viewport_size
+				if origin_norm.x > 0.36 and origin_norm.x < 0.64 and origin_norm.y < 0.32 and swipe.length() > 0.10:
+					if dodge_cooldown <= 0.0 and stamina >= 6.0:
+						if absf(swipe.x) > absf(swipe.y):
+							dodge_vector = Vector3(signf(swipe.x)*0.20,-0.035,0)
+						elif swipe.y > 0.0:
+							dodge_vector = Vector3(0,-0.28,0)
+						else:
+							dodge_vector = Vector3(0,0.015,0.19)
+						dodge_time = 0.0
+						dodge_cooldown = 0.65
+						stamina -= 6.0
+					return
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
 			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
 				var screen := get_viewport().get_visible_rect().size
