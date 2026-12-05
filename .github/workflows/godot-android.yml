@@ -27,12 +27,15 @@ jobs:
         run: |
           mkdir -p ~/.config/godot
           printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-4.4.tres
+          echo "SDK=$ANDROID_HOME JAVA=$JAVA_HOME_17_X64"
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug" -keyalg RSA -validity 10000
       - name: Import and export
         run: |
           mkdir -p godot/build
           godot --headless --path godot --editor --import
+          godot --headless --path godot --script res://menu.gd --check-only
+          godot --headless --path godot --script res://fight.gd --check-only
           godot --headless --path godot --export-debug Android build/DooooOnnng.apk
           test -s godot/build/DooooOnnng.apk
       - uses: actions/upload-artifact@v4
