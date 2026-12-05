@@ -11,6 +11,14 @@ var body_shot: Array[bool] = [false,false]
 var reaction := 0.0
 var combat_label: Label
 var knocked_down := false
+var player_down := false
+var down_clock := 0.0
+var recovery := 0
+var player_falls := 0
+var enemy_falls := 0
+var finished := false
+var result_text := ""
+var fall_side := 0.0
 var player_health := 100.0
 var enemy_energy := 100.0
 var ai_enabled := true
@@ -123,16 +131,24 @@ func calibrate():
 func _process(delta):
 	update_player_hands(delta)
 	update_enemy(delta)
+	update_down(delta)
 	stamina = minf(100.0, stamina + delta * 7.0)
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
 	if is_instance_valid(boxer):
 		boxer.rotation.x = lerpf(boxer.rotation.x, -1.45 if knocked_down else -reaction * 0.22, minf(delta * 9.0,1.0))
+		boxer.rotation.z = lerpf(boxer.rotation.z, fall_side * 0.55 if knocked_down else 0.0, minf(delta * 7.0,1.0))
 	if is_instance_valid(combat_label):
 		combat_label.text = "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
 		if player_health <= 0.0:
-			combat_label.text += " | ПОРАЖЕНИЕ"
+			combat_label.text += " | НОКДАУН"
 		if knocked_down:
 			combat_label.text += " | НОКДАУН"
+	if is_instance_valid(combat_label) and (player_down or knocked_down):
+		combat_label.text += " | Счёт: %d | Подъём: %d/18" % [int(down_clock), recovery]
+	if finished:
+		combat_label.text = result_text
+	if player_down or finished:
+		return
 	if punch_time >= 0.0:
 		punch_time += delta
 		if punch_time >= 0.58:
@@ -273,6 +289,12 @@ func update_player_hands(delta: float):
 		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.62 if lead else -0.49) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
 func _unhandled_input(event: InputEvent):
+	if finished:
+		return
+	if player_down:
+		if event is InputEventScreenTouch and event.pressed:
+			recovery += 1
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
@@ -304,12 +326,15 @@ func register_hit(hand: int):
 	Input.vibrate_handheld(60)
 	if health <= 0.0:
 		knocked_down = true
+		enemy_falls += 1
+		down_clock = 0.0
+		fall_side = -1.0 if hand == 0 else 1.0
 		moving = false
 		if animator != null:
 			animator.pause()
 
 func update_enemy(delta: float):
-	if not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+	if finished or player_down or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
 		return
 	enemy_energy = minf(100.0, enemy_energy + delta * 5.0)
 	var offset := camera.global_position - boxer.global_position
@@ -321,6 +346,12 @@ func update_enemy(delta: float):
 			if distance < 1.35 and absf(camera.rotation.z) < 0.11:
 				player_health = maxf(0.0, player_health - (5.0 + enemy_energy * 0.035))
 				Input.vibrate_handheld(90)
+				if player_health <= 0.0:
+					player_down = true
+					player_falls += 1
+					down_clock = 0.0
+					recovery = 0
+					punch_time = -1.0
 		return
 	if moving:
 		return
@@ -337,3 +368,31 @@ func update_enemy(delta: float):
 		if distance < 1.3 and enemy_energy >= 12.0 and randf() < 0.7:
 			enemy_energy -= 12.0
 			test_punch()
+
+func update_down(delta: float):
+	if finished:
+		return
+	if not player_down and not knocked_down:
+		return
+	down_clock += delta
+	if player_down:
+		camera.position.y = lerpf(camera.position.y,0.38,minf(delta * 4.0,1.0))
+		camera.rotation.z = lerpf(camera.rotation.z,0.65,minf(delta * 4.0,1.0))
+		if recovery >= 18 and down_clock >= 2.0 and player_falls < 3 and down_clock < 10.0:
+			player_down = false
+			player_health = 35.0
+			camera.position.y = 1.65
+			camera.rotation.z = 0.0
+			touches.clear()
+			ai_wait = 2.0
+		elif down_clock >= 10.0:
+			finished = true
+			result_text = "ПОРАЖЕНИЕ — KO"
+	elif knocked_down:
+		if enemy_falls < 3 and down_clock >= 7.0 and enemy_energy > 20.0:
+			knocked_down = false
+			health = 30.0
+			ai_wait = 2.0
+		elif down_clock >= 10.0:
+			finished = true
+			result_text = "ПОБЕДА — KO"
