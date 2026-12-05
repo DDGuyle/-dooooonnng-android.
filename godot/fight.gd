@@ -114,12 +114,11 @@ func _ready():
 		add_child(boxer)
 		boxer.position = Vector3(0,0,-0.65)
 		boxer.rotation.y = 0.18 * opponent_stance
-		var bounds := model_bounds(boxer)
-		if bounds.size.y > 0.001:
-			var factor := 1.8 / bounds.size.y
-			boxer.scale = Vector3.ONE * factor
-			boxer.position.y = -bounds.position.y * factor
-			print("BOXER bounds=",bounds," scale=",factor," position=",boxer.position)
+		# The source skeleton is in centimeters, while mesh vertices are in meters.
+		# Preserve the imported armature scale; never normalize from the unskinned AABB.
+		boxer.scale = Vector3.ONE
+		boxer.position.y = 0.0
+		print("BOXER imported bounds=",model_bounds(boxer))
 		standing_y = boxer.position.y
 		animator = find_animator(boxer)
 		if animator != null and animator.has_animation("walk"):
@@ -129,8 +128,9 @@ func _ready():
 		var rigs := boxer.find_children("*", "Skeleton3D", true, false)
 		if not rigs.is_empty():
 			skeleton = rigs[0] as Skeleton3D
-			add_glove("LeftHand")
-			add_glove("RightHand")
+			# Keep original bind pose and geometry during scale diagnosis.
+			skeleton.reset_bone_poses()
+			print("BOXER hips=",skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin if skeleton.find_bone("Hips") >= 0 else Vector3.ZERO)
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	var panel := VBoxContainer.new()
