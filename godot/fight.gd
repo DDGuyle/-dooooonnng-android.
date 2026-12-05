@@ -182,7 +182,11 @@ func calibrate():
 	filtered_tilt = Vector3.ZERO
 	calibrated = neutral.length() > 0.1
 	ai_enabled = calibrated
+
 func _process(delta):
+	camera.position -= dodge_offset
+	dodge_offset = Vector3.ZERO
+	update_dodge(delta)
 	update_sounds(delta)
 	update_crowd(delta)
 	update_clinch(delta)
@@ -236,7 +240,7 @@ func _process(delta):
 	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
 	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
 	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
-	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
+	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15+dodge_offset.y,minf(1.0,delta*8))
 	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045,minf(1.0,delta*8))
 	camera.rotation.y = lerpf(camera.rotation.y,player_twist*0.10,minf(1.0,delta*10))
 	camera.rotation.x = lerpf(camera.rotation.x,-player_drive*0.15,minf(1.0,delta*10))
@@ -492,6 +496,26 @@ func update_player_hands(delta: float):
 	player_twist = lerpf(player_twist,clampf(twist_target,-0.28,0.28),minf(delta*14.0,1.0))
 	player_drive = lerpf(player_drive,drive_target,minf(delta*14.0,1.0))
 
+var dodge_time: float = -1.0
+var dodge_vector: Vector3 = Vector3.ZERO
+var dodge_offset: Vector3 = Vector3.ZERO
+var dodge_cooldown: float = 0.0
+
+func update_dodge(delta: float):
+	dodge_cooldown = maxf(0.0,dodge_cooldown-delta)
+	camera.position -= dodge_offset
+	dodge_offset = Vector3.ZERO
+	if player_down or rising or finished or clinch:
+		dodge_time = -1.0
+		return
+	if dodge_time >= 0.0:
+		dodge_time += delta
+		if dodge_time >= 0.48:
+			dodge_time = -1.0
+		else:
+			dodge_offset = dodge_vector*sin(PI*dodge_time/0.48)
+	camera.position += dodge_offset
+
 func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if handle_clinch_gesture(event):
@@ -510,6 +534,21 @@ func _unhandled_input(event: InputEvent):
 		elif touches.has(event.index):
 			var start: Vector2 = touches[event.index]
 			touches.erase(event.index)
+			var size := get_viewport().get_visible_rect().size
+			var start_norm := start/size
+			var swipe: Vector2 = (event.position-start)/size
+			if start_norm.x > 0.36 and start_norm.x < 0.64 and start_norm.y < 0.32 and swipe.length() > 0.10:
+				if dodge_cooldown <= 0.0 and stamina >= 6.0:
+					if absf(swipe.x) > absf(swipe.y):
+						dodge_vector = Vector3(signf(swipe.x)*0.20,-0.035,0)
+					elif swipe.y > 0.0:
+						dodge_vector = Vector3(0,-0.28,0)
+					else:
+						dodge_vector = Vector3(0,0.015,0.19)
+					dodge_time = 0.0
+					dodge_cooldown = 0.65
+					stamina -= 6.0
+				return
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
 			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
 				var screen := get_viewport().get_visible_rect().size
