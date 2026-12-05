@@ -11,6 +11,11 @@ var body_shot: Array[bool] = [false,false]
 var reaction := 0.0
 var combat_label: Label
 var knocked_down := false
+var player_health := 100.0
+var enemy_energy := 100.0
+var ai_enabled := true
+var ai_wait := 1.0
+var enemy_hit := false
 var boxer: Node3D
 var animator: AnimationPlayer
 var elapsed := 0.0
@@ -83,7 +88,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -91,6 +96,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
 			"Стойка": b.pressed.connect(func(): guard = not guard)
 			"Шаги": b.pressed.connect(toggle_walk)
@@ -116,12 +122,15 @@ func calibrate():
 	calibrated = neutral.length() > 0.1
 func _process(delta):
 	update_player_hands(delta)
+	update_enemy(delta)
 	stamina = minf(100.0, stamina + delta * 7.0)
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
 	if is_instance_valid(boxer):
 		boxer.rotation.x = lerpf(boxer.rotation.x, -1.45 if knocked_down else -reaction * 0.22, minf(delta * 9.0,1.0))
 	if is_instance_valid(combat_label):
-		combat_label.text = "Противник: %d | Силы: %d" % [int(health),int(stamina)]
+		combat_label.text = "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
+		if player_health <= 0.0:
+			combat_label.text += " | ПОРАЖЕНИЕ"
 		if knocked_down:
 			combat_label.text += " | НОКДАУН"
 	if punch_time >= 0.0:
@@ -219,6 +228,7 @@ func test_punch():
 	punch_side = opponent_stance * next_side
 	next_side = -next_side
 	punch_time = 0.0
+	enemy_hit = false
 
 func create_player_hands():
 	for i in range(2):
@@ -270,7 +280,7 @@ func _unhandled_input(event: InputEvent):
 			var start: Vector2 = touches[event.index]
 			touches.erase(event.index)
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
-			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down:
+			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
 				hooks[hand] = absf(event.position.x - start.x) > 65.0
 				body_shot[hand] = event.position.y - start.y > 65.0
 				landed[hand] = false
@@ -297,3 +307,33 @@ func register_hit(hand: int):
 		moving = false
 		if animator != null:
 			animator.pause()
+
+func update_enemy(delta: float):
+	if not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+		return
+	enemy_energy = minf(100.0, enemy_energy + delta * 5.0)
+	var offset := camera.global_position - boxer.global_position
+	offset.y = 0.0
+	var distance := offset.length()
+	if punch_time >= 0.0:
+		if punch_time >= 0.32 and not enemy_hit:
+			enemy_hit = true
+			if distance < 1.35 and absf(camera.rotation.z) < 0.11:
+				player_health = maxf(0.0, player_health - (5.0 + enemy_energy * 0.035))
+				Input.vibrate_handheld(90)
+		return
+	if moving:
+		return
+	if distance > 1.12:
+		boxer.position += offset.normalized() * minf(delta * 0.85, distance - 1.12)
+	elif distance < 0.72:
+		boxer.position -= offset.normalized() * delta * 0.65
+	boxer.position.x = clampf(boxer.position.x,-2.5,2.5)
+	boxer.position.z = clampf(boxer.position.z,-2.5,2.5)
+	ai_wait -= delta
+	if ai_wait <= 0.0:
+		ai_wait = randf_range(0.75,1.65)
+		guard = randf() < 0.75
+		if distance < 1.3 and enemy_energy >= 12.0 and randf() < 0.7:
+			enemy_energy -= 12.0
+			test_punch()
