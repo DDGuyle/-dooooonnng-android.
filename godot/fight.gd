@@ -371,7 +371,8 @@ func update_player_hands(delta: float):
 		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
-			fists[i].rotation.y = -side * 0.65		var wrist := fists[i].transform * Vector3(0,-0.02,0.12)
+			fists[i].rotation.y = -side * 0.65
+		var wrist := fists[i].transform * Vector3(0,-0.02,0.12)
 		var shoulder := Vector3(side*0.23,-0.34,0.04)
 		var line := wrist-shoulder
 		var distance := line.length()
