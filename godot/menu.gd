@@ -4,6 +4,7 @@ var opponent := 0
 var status: Label
 var quality := 1
 var fps_mode := 1
+var control_mode := 0
 func _ready():
 	var bg = ColorRect.new()
 	bg.color = Color("#101014")
@@ -13,14 +14,14 @@ func _ready():
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+side, 48)
+		margin.add_theme_constant_override("margin_"+side, 32)
 	var col = VBoxContainer.new()
 	margin.add_child(col)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 24)
+	col.add_theme_constant_override("separation", 12)
 	var logo = TextureRect.new()
 	logo.texture = preload("res://icon.svg")
-	logo.custom_minimum_size = Vector2(0,240)
+	logo.custom_minimum_size = Vector2(0,160)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	col.add_child(logo)
@@ -44,6 +45,8 @@ func _ready():
 	fps_mode = clampi(int(cfg.get_value("graphics","fps",1)),0,1)
 	add_choice(col,"Графика",["Экономная — 75%","Сбалансированная — 85%","Высокая — 100%"],quality,_select_quality)
 	add_choice(col,"Частота кадров",["30 FPS","60 FPS"],fps_mode,_select_fps)
+	control_mode = clampi(int(cfg.get_value("controls","mode",0)),0,1)
+	add_choice(col,"Управление",["Датчики движения","Сенсорный экран"],control_mode,_select_controls)
 	var play = Button.new()
 	play.text = "НА РИНГ"
 	play.custom_minimum_size.y = 90
@@ -72,6 +75,7 @@ func save_settings():
 	cfg.set_value("boxing","opponent",opponent)
 	cfg.set_value("graphics","quality",quality)
 	cfg.set_value("graphics","fps",fps_mode)
+	cfg.set_value("controls","mode",control_mode)
 	cfg.save("user://settings.cfg")
 
 func _start_fight():
@@ -90,4 +94,8 @@ func _select_quality(i: int):
 	save_settings()
 func _select_fps(i: int):
 	fps_mode = i
+	save_settings()
+
+func _select_controls(i: int):
+	control_mode = i
 	save_settings()
