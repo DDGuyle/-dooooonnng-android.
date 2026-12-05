@@ -60,6 +60,8 @@ var punch_time := -1.0
 var punch_side := 1
 var next_side := 1
 var neutral := Vector3.ZERO
+var filtered_tilt := Vector3.ZERO
+var uppercuts: Array[bool] = [false,false]
 var calibrated := false
 var stance := 1
 var opponent_stance := 1
@@ -167,7 +169,14 @@ func box(pos: Vector3, dimensions: Vector3, color: Color):
 	mesh.position = pos
 	add_child(mesh)
 func calibrate():
+	if calibrated:
+		calibrated = false
+		player_velocity = Vector3.ZERO
+		filtered_tilt = Vector3.ZERO
+		camera.rotation.z = 0.0
+		return
 	neutral = Input.get_gravity()
+	filtered_tilt = Vector3.ZERO
 	calibrated = neutral.length() > 0.1
 	ai_enabled = calibrated
 func _process(delta):
@@ -211,15 +220,15 @@ func _process(delta):
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
 	if not calibrated:
 		return
-	var diff := Input.get_gravity() - neutral
-	var lateral := clampf(diff.x / 4.0,-1.0,1.0)
-	var forward := clampf(diff.z / 4.0,-1.0,1.0)
-	var desired_velocity := Vector3(lateral * 0.65 if absf(lateral) > 0.25 else 0.0,0,-forward if absf(forward) > 0.2 else 0.0)
+	filtered_tilt = filtered_tilt.lerp(Input.get_gravity() - neutral, minf(delta * 6.0,1.0))
+	var lateral := tilt_axis(filtered_tilt.x)
+	var forward := tilt_axis(-filtered_tilt.z)
+	var desired_velocity := Vector3(lateral * 0.40,0,-forward * 0.55)
 	player_velocity = player_velocity.move_toward(desired_velocity,delta * 3.0)
 	camera.position.z = clampf(camera.position.z + player_velocity.z * delta,-2.5,2.5)
 	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
-	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.22,minf(1.0,delta*8))
-	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.18,minf(1.0,delta*8))
+	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06,minf(1.0,delta*8))
+	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045,minf(1.0,delta*8))
 
 func find_animator(root: Node) -> AnimationPlayer:
 	if root is AnimationPlayer:
@@ -315,8 +324,8 @@ func create_player_hands():
 		skin.roughness = 0.86
 		var arm := MeshInstance3D.new()
 		var tube := CylinderMesh.new()
-		tube.top_radius = 0.037
-		tube.bottom_radius = 0.066
+		tube.top_radius = 0.045
+		tube.bottom_radius = 0.073
 		tube.height = 0.32
 		tube.radial_segments = 20
 		arm.mesh = tube
@@ -339,11 +348,11 @@ func update_player_hands(delta: float):
 			if strike[i] >= 0.42:
 				strike[i] = -1.0
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
-		fists[i].position = Vector3(side * (0.17 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.78 if lead else -0.69) - reach * 0.55)
+		fists[i].position = Vector3(side * (0.17 - reach * (0.15 if hooks[i] else 0.07)), -0.30 + reach * (-0.12 if body_shot[i] else (0.30 if uppercuts[i] else 0.14)), (-0.78 if lead else -0.69) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
 		fists[i].rotation.x = -0.15 + reach * (0.25 if body_shot[i] else -0.22)
 		fists[i].rotation.z = side * (0.12 + reach * (0.55 if hooks[i] else 0.18))
-		var elbow := Vector3(side * (0.13 + reach * 0.13),-0.38 + reach * 0.17,0.25 + reach * 0.28)
+		var elbow := Vector3(side * 0.13,-0.32,0.27)
 		position_forearm(fists[i].get_node("Forearm") as MeshInstance3D,elbow)
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
@@ -368,8 +377,12 @@ func _unhandled_input(event: InputEvent):
 			touches.erase(event.index)
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
 			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
-				hooks[hand] = absf(event.position.x - start.x) > 65.0
-				body_shot[hand] = event.position.y - start.y > 65.0
+				var screen := get_viewport().get_visible_rect().size
+				var origin := start / screen
+				var motion := (event.position - start) / screen
+				hooks[hand] = absf(origin.y-0.5) <= 0.16 and ((hand == 0 and origin.x <= 0.12 and motion.x > 0.20) or (hand == 1 and origin.x >= 0.88 and motion.x < -0.20))
+				uppercuts[hand] = motion.y < -0.12 and origin.y > 0.55 and not hooks[hand]
+				body_shot[hand] = motion.y > 0.12 and not hooks[hand]
 				landed[hand] = false
 				stamina = maxf(0.0, stamina - (12.0 if hooks[hand] else 8.0))
 				strike[hand] = 0.0
@@ -590,7 +603,7 @@ func handle_clinch_gesture(event: InputEvent) -> bool:
 	var idx: int = event.index
 	if event is InputEventScreenTouch:
 		if not event.pressed:
-			var consumed := consumed_touches.has(idx) or edge_touches.has(idx)
+			var consumed := consumed_touches.has(idx)
 			consumed_touches.erase(idx)
 			edge_touches.erase(idx)
 			if consumed:
@@ -601,7 +614,7 @@ func handle_clinch_gesture(event: InputEvent) -> bool:
 			return false
 		if absf(p.y - 0.5) <= 0.16 and (p.x <= 0.12 or p.x >= 0.88):
 			edge_touches[idx] = {"start":p,"current":p,"time":Time.get_ticks_msec(),"side":-1 if p.x < 0.5 else 1}
-			return true
+			return false
 	elif event is InputEventScreenDrag and edge_touches.has(idx):
 		edge_touches[idx]["current"] = p
 		for other in edge_touches.keys():
@@ -891,3 +904,9 @@ func create_arena_shell():
 	for side in [-1,1]:
 		box(Vector3(0,-0.005,2.85*side),Vector3(5.7,0.008,0.025),Color("#999999"))
 		box(Vector3(2.85*side,-0.005,0),Vector3(0.025,0.008,5.7),Color("#999999"))
+
+func tilt_axis(value: float) -> float:
+	var magnitude := absf(value)
+	if magnitude <= 0.95:
+		return 0.0
+	return signf(value) * clampf((magnitude - 0.95) / 3.0,0.0,1.0)
