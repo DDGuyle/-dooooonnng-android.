@@ -705,6 +705,8 @@ var enemy_feint: bool = false
 var counter_delay: float = -1.0
 var recent_hands: Vector2 = Vector2.ZERO
 var defensive_bias: float = 0.0
+var orbit_direction: float = 1.0
+var orbit_timer: float = 0.0
 var combo_remaining: int = 0
 var combo_recovery: float = 0.0
 
@@ -774,6 +776,30 @@ func update_enemy(delta: float):
 		desired = offset.normalized() * minf(0.85, (distance - 0.76) * 3.0)
 	elif distance < 0.58:
 		desired = -offset.normalized() * 0.65
+	# Tangential footwork around the opponent, with ring-boundary steering.
+	orbit_timer -= delta
+	if orbit_timer <= 0.0:
+		orbit_timer = randf_range(1.4,3.2)
+		if randf() < 0.65:
+			orbit_direction = -orbit_direction
+	var tangent := Vector3(-offset.z,0,offset.x).normalized()
+	var player_edge := maxf(absf(camera.global_position.x),absf(camera.global_position.z))
+	if distance > 0.55 and distance < 1.45 and combo_remaining == 0:
+		var orbit_speed := 0.32 if combo_recovery <= 0.0 else 0.45
+		if player_edge > 1.95 and enemy_energy > 40.0 and combo_recovery <= 0.0:
+			orbit_speed = 0.18
+			desired += offset.normalized()*0.10
+		desired += tangent*orbit_direction*orbit_speed
+	var edge := maxf(absf(boxer.position.x),absf(boxer.position.z))
+	if edge > 1.95:
+		var inward := Vector3(-boxer.position.x,0,-boxer.position.z).normalized()
+		var escape := tangent if tangent.dot(inward) > 0.0 else -tangent
+		desired += escape*0.55+inward*0.35
+		if tangent.dot(inward)*orbit_direction < 0.0:
+			orbit_direction = -orbit_direction
+	desired = desired.limit_length(0.90)
+	if distance < 0.48:
+		desired = -offset.normalized()*0.70
 	enemy_velocity = enemy_velocity.move_toward(desired, delta * 3.5)
 	boxer.position += enemy_velocity * delta
 	if distance > 0.01:
