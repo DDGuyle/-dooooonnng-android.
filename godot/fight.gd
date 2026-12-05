@@ -29,6 +29,9 @@ var enemy_energy := 100.0
 var ai_enabled := true
 var ai_wait := 1.0
 var enemy_hit := false
+var clinch := false
+var clinch_time := 0.0
+var clinch_cooldown := 0.0
 var enemy_velocity := Vector3.ZERO
 var gait_active := false
 var player_velocity := Vector3.ZERO
@@ -104,7 +107,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","В меню"]:
+	for title in ["Калибровка","Вибрация","Шаги","Стойка","Удар","ИИ","Микрофон","Клинч","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(200,64)
@@ -112,6 +115,7 @@ func _ready():
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
 			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Клинч": b.pressed.connect(toggle_clinch)
 			"Микрофон": b.pressed.connect(enable_microphone)
 			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
@@ -138,6 +142,7 @@ func calibrate():
 	neutral = Input.get_gravity()
 	calibrated = neutral.length() > 0.1
 func _process(delta):
+	update_clinch(delta)
 	update_player_hands(delta)
 	update_enemy(delta)
 	update_down(delta)
@@ -161,7 +166,7 @@ func _process(delta):
 		combat_label.text += " | Счёт: %d | Подъём: %d/18" % [int(down_clock), recovery]
 	if finished:
 		combat_label.text = result_text
-	if player_down or finished or rising:
+	if player_down or finished or rising or clinch:
 		return
 	if punch_time >= 0.0:
 		punch_time += delta
@@ -250,6 +255,8 @@ func apply_guard():
 			skeleton.set_bone_pose_rotation(fore, rest * Quaternion(Vector3.FORWARD, sign_side * elbow_angle * (1.0 - extension * 0.92)))
 
 func test_punch():
+	if clinch:
+		return
 	if punch_time >= 0.0 or not is_instance_valid(skeleton):
 		return
 	moving = false
@@ -304,7 +311,12 @@ func update_player_hands(delta: float):
 		var lead := (i == 0 and stance == 1) or (i == 1 and stance == -1)
 		fists[i].position = Vector3(side * (0.25 - reach * (0.36 if hooks[i] else 0.12)), -0.30 + reach * (-0.12 if body_shot[i] else 0.23), (-0.62 if lead else -0.49) - reach * 0.55)
 		fists[i].rotation.y = -side * reach * (0.8 if hooks[i] else 0.12)
+		if clinch:
+			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
+			fists[i].rotation.y = -side * 0.65
 func _unhandled_input(event: InputEvent):
+	if clinch:
+		return
 	if finished:
 		return
 	if player_down:
@@ -350,7 +362,7 @@ func register_hit(hand: int):
 			animator.pause()
 
 func update_enemy(delta: float):
-	if finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
 		return
 	enemy_energy = minf(100.0, enemy_energy + delta * 5.0)
 	var offset := camera.global_position - boxer.global_position
@@ -479,3 +491,49 @@ func stop_gait():
 		animator.pause()
 		animator.speed_scale = 1.0
 	gait_active = false
+
+func toggle_clinch():
+	if clinch:
+		end_clinch()
+		return
+	if finished or player_down or knocked_down or rising or clinch_cooldown > 0.0 or not is_instance_valid(boxer):
+		return
+	var offset := boxer.global_position - camera.global_position
+	offset.y = 0.0
+	if offset.length() > 0.95:
+		return
+	clinch = true
+	clinch_time = 0.0
+	punch_time = -1.0
+	strike = [-1.0,-1.0]
+	touches.clear()
+	moving = false
+	enemy_velocity = Vector3.ZERO
+	player_velocity = Vector3.ZERO
+	stop_gait()
+	if animator != null:
+		animator.pause()
+	Input.vibrate_handheld(45)
+func update_clinch(delta: float):
+	clinch_cooldown = maxf(0.0,clinch_cooldown - delta)
+	if not clinch:
+		return
+	if finished or player_down or knocked_down or not is_instance_valid(boxer):
+		end_clinch()
+		return
+	clinch_time += delta
+	stamina = minf(100.0,stamina + delta * 5.0)
+	enemy_energy = minf(100.0,enemy_energy + delta * 4.0)
+	var offset := boxer.global_position - camera.global_position
+	offset.y = 0.0
+	if offset.length() > 0.01:
+		var target := camera.global_position + offset.normalized() * 0.65
+		target.y = boxer.global_position.y
+		boxer.global_position = boxer.global_position.lerp(target,minf(delta * 6.0,1.0))
+	if clinch_time >= 3.0:
+		end_clinch()
+func end_clinch():
+	clinch = false
+	clinch_cooldown = 5.0
+	ai_wait = 1.0
+	touches.clear()
