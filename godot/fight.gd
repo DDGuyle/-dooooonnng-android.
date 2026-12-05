@@ -29,6 +29,9 @@ var enemy_energy := 100.0
 var ai_enabled := true
 var ai_wait := 1.0
 var enemy_hit := false
+var enemy_velocity := Vector3.ZERO
+var gait_active := false
+var player_velocity := Vector3.ZERO
 var boxer: Node3D
 var animator: AnimationPlayer
 var elapsed := 0.0
@@ -164,7 +167,7 @@ func _process(delta):
 		punch_time += delta
 		if punch_time >= 0.58:
 			punch_time = -1.0
-	if is_instance_valid(skeleton) and not moving:
+	if is_instance_valid(skeleton) and not moving and not gait_active:
 		apply_guard()
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
@@ -174,9 +177,10 @@ func _process(delta):
 	var diff := Input.get_gravity() - neutral
 	var lateral := clampf(diff.x / 4.0,-1.0,1.0)
 	var forward := clampf(diff.z / 4.0,-1.0,1.0)
-	if absf(forward) > 0.2:
-		camera.position.z = clampf(camera.position.z - forward * delta, -2.5,2.5)
-	camera.position.x = lerpf(camera.position.x, lateral * 0.65, minf(1.0,delta*8))
+	var desired_velocity := Vector3(lateral * 0.65 if absf(lateral) > 0.25 else 0.0,0,-forward if absf(forward) > 0.2 else 0.0)
+	player_velocity = player_velocity.move_toward(desired_velocity,delta * 3.0)
+	camera.position.z = clampf(camera.position.z + player_velocity.z * delta,-2.5,2.5)
+	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
 	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.22,minf(1.0,delta*8))
 	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.18,minf(1.0,delta*8))
 
@@ -251,6 +255,7 @@ func test_punch():
 	moving = false
 	if animator != null:
 		animator.pause()
+	stop_gait()
 	guard = true
 	punch_side = opponent_stance * next_side
 	next_side = -next_side
@@ -352,6 +357,8 @@ func update_enemy(delta: float):
 	offset.y = 0.0
 	var distance := offset.length()
 	if punch_time >= 0.0:
+		enemy_velocity = Vector3.ZERO
+		stop_gait()
 		if punch_time >= 0.32 and not enemy_hit:
 			enemy_hit = true
 			if distance < 1.35 and absf(camera.rotation.z) < 0.11:
@@ -367,10 +374,16 @@ func update_enemy(delta: float):
 		return
 	if moving:
 		return
+	var desired := Vector3.ZERO
 	if distance > 1.12:
-		boxer.position += offset.normalized() * minf(delta * 0.85, distance - 1.12)
+		desired = offset.normalized() * minf(0.85, (distance - 1.12) * 3.0)
 	elif distance < 0.72:
-		boxer.position -= offset.normalized() * delta * 0.65
+		desired = -offset.normalized() * 0.65
+	enemy_velocity = enemy_velocity.move_toward(desired, delta * 3.5)
+	boxer.position += enemy_velocity * delta
+	if distance > 0.01:
+		boxer.rotation.y = lerp_angle(boxer.rotation.y, atan2(offset.x,offset.z) + 0.18 * opponent_stance, minf(delta * 6.0,1.0))
+	update_gait(desired.dot(offset) < 0.0)
 	boxer.position.x = clampf(boxer.position.x,-2.5,2.5)
 	boxer.position.z = clampf(boxer.position.z,-2.5,2.5)
 	ai_wait -= delta
@@ -449,3 +462,20 @@ func _exit_tree():
 	var bus := AudioServer.get_bus_index("BreathInput")
 	if bus >= 0:
 		AudioServer.remove_bus(bus)
+
+func update_gait(backward: bool):
+	if animator == null or not animator.has_animation("walk"):
+		return
+	var speed := enemy_velocity.length()
+	if speed < 0.08:
+		stop_gait()
+		return
+	if not gait_active:
+		animator.play("walk",0.15)
+		gait_active = true
+	animator.speed_scale = clampf(speed / 0.85,0.2,1.3) * (-1.0 if backward else 1.0)
+func stop_gait():
+	if gait_active and animator != null:
+		animator.pause()
+		animator.speed_scale = 1.0
+	gait_active = false
