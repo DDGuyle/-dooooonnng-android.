@@ -950,26 +950,41 @@ func update_body_weight():
 	if not is_instance_valid(skeleton) or knocked_down:
 		return
 	var drive := 0.0
-	if punch_time >= 0.0:
-		drive = sin(clampf(punch_time/0.58,0.0,1.0)*PI)
+	var hip_drive := 0.0
+	var shoulder_drive := 0.0
 	var rear := punch_side != opponent_stance
-	var twist := float(punch_side)*drive*(0.42 if enemy_punch_kind == 1 else (0.30 if rear else 0.14))
+	if punch_time >= 0.0:
+		hip_drive = sin(PI*clampf(punch_time/0.50,0.0,1.0))
+		drive = sin(PI*clampf((punch_time-0.045)/0.50,0.0,1.0))
+		shoulder_drive = sin(PI*clampf((punch_time-0.085)/0.48,0.0,1.0))
+		if enemy_feint:
+			hip_drive *= 0.35
+			drive *= 0.35
+			shoulder_drive *= 0.35
+	var amplitude := 0.48 if enemy_punch_kind == 1 else (0.34 if rear else 0.14)
+	var twist := float(punch_side)*amplitude
+	var weight_shift := float(punch_side)*hip_drive*(-0.045 if rear else 0.018)
+	var vertical_drive := 0.035*drive if enemy_punch_kind == 2 else -0.012*hip_drive
+	var forward_drive := hip_drive*(0.055 if rear else 0.025)
 	var sway := sin(gait_phase)*gait_blend
 	var hips := bone_index("Hips")
 	if hips >= 0:
 		skeleton.reset_bone_pose(hips)
 		var base := skeleton.get_bone_pose_position(hips)
-		var shift := boxer.global_transform.basis.orthonormalized()*(Vector3(sway*0.025,-0.025-absf(sway)*0.008,drive*0.025)+enemy_evade_offset)
+		var shift := boxer.global_transform.basis.orthonormalized()*(Vector3(sway*0.025+weight_shift,-0.025-absf(sway)*0.008+vertical_drive,forward_drive)+enemy_evade_offset)
 		var parent := skeleton.get_bone_parent(hips)
 		var local_shift := skeleton.global_transform.basis.inverse()*shift
 		if parent >= 0:
 			local_shift = skeleton.get_bone_global_pose(parent).basis.inverse()*local_shift
 		skeleton.set_bone_pose_position(hips,base+local_shift)
-		pose_body_bone(hips,twist*0.35,0.025,sway*0.025)
+		pose_body_bone(hips,twist*hip_drive*0.45,0.025,sway*0.025)
 		skeleton.set_bone_pose_position(hips,base+local_shift)
 		skeleton.force_update_all_bone_transforms()
-	pose_body_bone(bone_index("Spine"),twist*0.35,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
-	pose_body_bone(bone_index("Spine1"),twist*0.30,drive*0.025,0.0)
+	pose_body_bone(bone_index("Spine"),twist*drive*0.30,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
+	pose_body_bone(bone_index("Spine1"),twist*shoulder_drive*0.25,drive*0.025,0.0)
+	for side in ["Left","Right"]:
+		var active := (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
+		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,0.0)
 
 var step_lead: String = "Left"
 var step_lead_locked: bool = false
