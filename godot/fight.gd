@@ -971,14 +971,28 @@ func update_body_weight():
 	pose_body_bone(bone_index("Spine"),twist*0.35,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
 	pose_body_bone(bone_index("Spine1"),twist*0.30,drive*0.025,0.0)
 
+var step_lead: String = "Left"
+var step_lead_locked: bool = false
+
 func update_boxing_steps(delta: float):
 	if not is_instance_valid(skeleton) or knocked_down:
 		foot_locks.clear()
 		foot_swinging.clear()
+		step_lead_locked = false
 		return
 	var speed := enemy_velocity.length() if gait_active else 0.0
 	gait_blend = move_toward(gait_blend,clampf(speed/0.55,0.0,1.0),delta*5.0)
 	gait_phase = fposmod(gait_phase+maxf(speed,0.18 if gait_blend>0.02 else 0.0)*delta*TAU/0.42,TAU)
+	var travel_local := boxer.global_transform.basis.orthonormalized().inverse()*enemy_velocity
+	if not step_lead_locked and speed > 0.045:
+		if absf(travel_local.x) > absf(travel_local.z):
+			step_lead = "Left" if travel_local.x > 0.0 else "Right"
+		else:
+			step_lead = "Left" if travel_local.z*float(opponent_stance) > 0.0 else "Right"
+		gait_phase = 0.0
+		step_lead_locked = true
+	if speed < 0.045 and gait_blend < 0.02:
+		step_lead_locked = false
 	for side in ["Left","Right"]:
 		var key: String = str(side)
 		var thigh := bone_index(key+"UpLeg")
@@ -996,8 +1010,8 @@ func update_boxing_steps(delta: float):
 		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
 		var basis := boxer.global_transform.basis.orthonormalized()
 		var neutral_foot := ankle+basis*Vector3(lateral*0.035,0.0,lateral*float(opponent_stance)*0.075)
-		neutral_foot.y = ankle.y
-		var cycle := fposmod(gait_phase/TAU+(0.5 if key == "Left" else 0.0),1.0)
+		neutral_foot.y = ankle.y-enemy_evade_offset.y
+		var cycle := fposmod(gait_phase/TAU+(0.0 if key == step_lead else 0.5),1.0)
 		var swinging := cycle < 0.42 and gait_blend > 0.02
 		if not foot_locks.has(key):
 			foot_locks[key] = neutral_foot
@@ -1005,7 +1019,15 @@ func update_boxing_steps(delta: float):
 		if swinging:
 			if not foot_swinging.get(key,false):
 				foot_origins[key] = target
-				foot_destinations[key] = neutral_foot+enemy_velocity*0.20
+				var destination_local := boxer.to_local(neutral_foot+enemy_velocity*0.20)
+				var other_key := "Right" if key == "Left" else "Left"
+				if foot_locks.has(other_key):
+					var other_world: Vector3 = foot_locks[other_key]
+					var other_local := boxer.to_local(other_world)
+					destination_local.x = maxf(destination_local.x,other_local.x+0.14) if lateral > 0.0 else minf(destination_local.x,other_local.x-0.14)
+				var destination_world := boxer.to_global(destination_local)
+				destination_world.y = neutral_foot.y
+				foot_destinations[key] = destination_world
 			var origin: Vector3 = foot_origins[key]
 			var destination: Vector3 = foot_destinations[key]
 			var t := clampf(cycle/0.42,0.0,1.0)
@@ -1015,9 +1037,7 @@ func update_boxing_steps(delta: float):
 		elif foot_swinging.get(key,false):
 			target = foot_destinations[key]
 			foot_locks[key] = target
-		elif speed < 0.045:
-			target = target.move_toward(neutral_foot,delta*0.12)
-			foot_locks[key] = target
+
 		foot_swinging[key] = swinging
 		var upper := hip.distance_to(knee)
 		var lower := knee.distance_to(ankle)
