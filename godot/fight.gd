@@ -221,8 +221,7 @@ func calibrate():
 	ai_enabled = calibrated
 
 func _process(delta):
-	camera.position -= dodge_offset
-	dodge_offset = Vector3.ZERO
+	update_diagnostics(delta)
 	update_dodge(delta)
 	update_sounds(delta)
 	update_crowd(delta)
@@ -255,6 +254,7 @@ func _process(delta):
 	if finished:
 		combat_label.text = result_text
 	if player_down or finished or rising or clinch:
+		dodge_offset = Vector3.ZERO
 		return
 	if punch_time >= 0.0:
 		punch_time += delta
@@ -267,6 +267,7 @@ func _process(delta):
 		elapsed += delta
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
 	if not calibrated:
+		dodge_offset = Vector3.ZERO
 		return
 	var lateral := touch_move.x
 	var forward := -touch_move.y
@@ -304,10 +305,11 @@ func _process(delta):
 	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
 	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
 	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
-	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15+dodge_offset.y,minf(1.0,delta*8))
+	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
 	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045,minf(1.0,delta*8))
 	camera.rotation.y = lerpf(camera.rotation.y,player_twist*0.10,minf(1.0,delta*10))
 	camera.rotation.x = lerpf(camera.rotation.x,-player_drive*0.15,minf(1.0,delta*10))
+	camera.position += dodge_offset
 
 func find_animator(root: Node) -> AnimationPlayer:
 	if root is AnimationPlayer:
@@ -616,7 +618,6 @@ func update_dodge(delta: float):
 			dodge_time = -1.0
 		else:
 			dodge_offset = dodge_vector*sin(PI*dodge_time/0.48)
-	camera.position += dodge_offset
 
 var move_started: int = 0
 
