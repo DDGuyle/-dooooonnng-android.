@@ -395,7 +395,7 @@ func update_enemy_gloves():
 		var wrist := skeleton.to_global(skeleton.get_bone_global_pose(idx).origin)
 		var elbow := skeleton.to_global(skeleton.get_bone_global_pose(fore).origin)
 		var direction := (wrist-elbow).normalized()
-		glove.global_position = wrist+direction*0.075
+		glove.global_position = wrist+direction*0.025
 		if direction.length_squared() > 0.001:
 			var z_axis := -direction
 			var x_axis := boxer.global_basis.x - z_axis*boxer.global_basis.x.dot(z_axis)
@@ -423,7 +423,7 @@ func enemy_contact() -> bool:
 	var body_t := contact_fraction(start,finish,body,0.26)
 	var block_t := INF
 	for i in range(fists.size()):
-		if strike[i] < 0.0:
+		if strike[i] < 0.0 and player_block(i):
 			block_t = minf(block_t,contact_fraction(start,finish,fists[i].to_global(Vector3(0,0,-0.035)),0.16))
 	if block_t < INF and block_t <= minf(head_t,body_t):
 		play_sound("body",-9.0,start.lerp(finish,block_t))
@@ -585,6 +585,8 @@ func update_player_hands(delta: float):
 			strike[i] += delta
 			phase = clampf(strike[i]/duration,0.0,1.0)
 		var guard_pos := Vector3(side*0.19,-0.25,-0.43 if lead else -0.37)
+		if player_block(i) and not clinch and strike[i] < 0.0:
+			guard_pos = Vector3(side*0.105,-0.055,-0.30)
 		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
 		var impact := Vector3(side*0.035,0.015,-0.66)
 		var arc := Vector3.ZERO
@@ -631,7 +633,8 @@ func update_player_hands(delta: float):
 			if not landed[i] and not clinch and not knocked_down and randf() < 0.55:
 				counter_delay = randf_range(0.16,0.28)
 		if clinch and strike[i] < 0.0:
-			fists[i].position = Vector3(side * 0.32,-0.12,-0.58)
+			fists[i].position = Vector3(side * 0.22,-0.12,-0.65)
+			fists[i].position.x += side*sin(clinch_time*5.0)*0.018
 			fists[i].rotation.y = -side * 0.65
 		var wrist := fists[i].transform * Vector3(0,-0.005,0.105)
 		var shoulder := Vector3(side*0.20,-0.23,-0.06-shoulder_drive)
@@ -716,7 +719,36 @@ var touch_pending: Vector2 = Vector2.ZERO
 var move_started: int = 0
 const TOUCH_HOLD_MS: int = 220
 
+var block_fingers: Dictionary = {}
+var block_origins: Dictionary = {}
+func player_block(hand: int) -> bool:
+	for k in block_fingers:
+		var p: Vector2 = block_fingers[k]
+		var origin: Vector2 = block_origins[k]
+		if (0 if origin.x < 0.5 else 1) != hand:
+			continue
+		if Time.get_ticks_msec()-int(block_times.get(k,0)) >= 180 and ((origin.x < 0.15 or origin.x > 0.85) or (origin.y > 0.55 and origin.y-p.y > 0.12)):
+			return true
+	return false
+var block_times: Dictionary = {}
 func _unhandled_input(event: InputEvent):
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			block_fingers[event.index] = event.position/get_viewport().get_visible_rect().size
+			block_origins[event.index] = block_fingers[event.index]
+			block_times[event.index] = Time.get_ticks_msec()
+		else:
+			var was_block := player_block(0) or player_block(1)
+			block_fingers.erase(event.index)
+			block_origins.erase(event.index)
+			block_times.erase(event.index)
+			if was_block and not clinch:
+				touches.erase(event.index)
+				edge_touches.erase(event.index)
+				return
+	elif event is InputEventScreenDrag and block_fingers.has(event.index):
+		block_fingers[event.index] = event.position/get_viewport().get_visible_rect().size
+
 	if touch_mode:
 		var screen_size := get_viewport().get_visible_rect().size
 		if event is InputEventScreenTouch:
@@ -1310,6 +1342,8 @@ func update_clinch(delta: float):
 		target.z = clampf(target.z,-2.5,2.5)
 		target.y = boxer.global_position.y
 		boxer.global_position = boxer.global_position.lerp(target,minf(delta * 6.0,1.0))
+	boxer.rotation.z = sin(clinch_time*5.0)*0.045
+	apply_guard()
 	if clinch_time >= 3.0:
 		end_clinch()
 func end_clinch():
@@ -1358,6 +1392,8 @@ func handle_clinch_gesture(event: InputEvent) -> bool:
 		return true
 	return consumed_touches.has(idx)
 
+var fall_direction: Vector3 = Vector3.BACK
+
 func begin_fall(hand: int, impact_motion: Vector3 = Vector3.ZERO):
 	if is_instance_valid(fall_body):
 		return
@@ -1394,9 +1430,10 @@ func begin_fall(hand: int, impact_motion: Vector3 = Vector3.ZERO):
 		direction = (direction * 0.35 + camera.global_transform.basis.x * (1.0 if hand == 0 else -1.0)).normalized()
 	if direction.length_squared() < 0.000001:
 		direction = Vector3.FORWARD
-	fall_body.apply_central_impulse(direction * 65.0)
+	fall_body.freeze = true
+	fall_direction = direction
 	play_sound("body", -3.0, fall_origin)
-	fall_body.apply_torque_impulse(Vector3.UP.cross(direction) * 55.0)
+	fall_body.rotation = Vector3.ZERO
 func end_fall():
 	if not is_instance_valid(fall_body):
 		return
@@ -1412,6 +1449,12 @@ func update_limp_pose(delta: float):
 	if not knocked_down or not is_instance_valid(skeleton) or not is_instance_valid(fall_body):
 		return
 	limp_time += delta
+	var progress := smoothstep(0.0,0.75,limp_time)
+	var recovery_progress := smoothstep(5.5,7.0,down_clock) if enemy_falls < 3 and enemy_energy > 20.0 else 0.0
+	var tilt := progress*(1.0-recovery_progress)
+	var p := fall_origin+fall_direction*0.35*progress
+	fall_body.global_position = Vector3(clampf(p.x,-2.1,2.1),standing_y+lerpf(0.9,0.32,tilt),clampf(p.z,-2.1,2.1))
+	fall_body.global_basis = Basis(Quaternion(Vector3.UP.cross(fall_direction).normalized(),tilt*PI/2.0))
 	var blend := minf(limp_time * 2.5,1.0)
 	var swing := sin(limp_time * 8.0) * exp(-limp_time * 2.0)
 	for i in limp_pose.keys():
@@ -1660,7 +1703,7 @@ func glove_model(tint: Color, side: float) -> Node3D:
 	root.add_child(model)
 	model.rotation.x = -PI/2.0
 	model.scale = Vector3(-side*0.115,0.115,0.115)
-	model.rotation.z = side*PI/2.0
+	model.rotation.y = side*PI/2.0
 	model.position.z = -0.025
 	tint_glove(model,tint)
 	return root
