@@ -230,10 +230,18 @@ var tilt_active: bool = false
 var hud_clock: float = 0.0
 var hud_last: String = ""
 
+var punch_camera_yaw: float = 0.0
+var punch_camera_roll: float = 0.0
+func motion_gravity() -> Vector3:
+	var g := Input.get_gravity()
+	if g.length() < 5.0 or g.length() > 15.0:
+		g = Input.get_accelerometer()
+	return g
+
 func _process(delta):
 	update_diagnostics(delta)
 	if calibration_left > 0.0:
-		var sample := Input.get_gravity()
+		var sample := motion_gravity()
 		if sample.length() > 5.0 and sample.length() < 15.0:
 			calibration_sum += sample
 			calibration_samples += 1
@@ -293,29 +301,41 @@ func _process(delta):
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
-	if not calibrated:
-		dodge_offset = Vector3.ZERO
-		return
+	if not calibrated and not touch_mode:
+		var fallback := motion_gravity()
+		if calibration_left <= 0.0 and fallback.length() > 5.0 and fallback.length() < 15.0:
+			neutral = fallback
+			calibrated = true
+			gesture_armed = true
+		else:
+			dodge_offset = Vector3.ZERO
+			return
 	if touch_mode and move_finger >= 0 and Time.get_ticks_msec()-move_started > TOUCH_HOLD_MS:
 		touch_move = touch_pending
 	var lateral := touch_move.x
 	var forward := -touch_move.y
 	if not touch_mode:
-		var gravity := Input.get_gravity()
-		var raw := gravity-neutral
-		if Vector2(raw.x,raw.z).length() < 0.8:
+		var gravity := motion_gravity()
+		if gravity.length() < 5.0 or gravity.length() > 15.0:
+			return
+		filtered_tilt = filtered_tilt.lerp(gravity-neutral,1.0-exp(-delta*14.0))
+		var raw := filtered_tilt
+		var pitch_axis := Vector3(0,-neutral.z,neutral.y).normalized()
+		var pitch_tilt := raw.dot(pitch_axis)
+		var tilt := Vector2(raw.x,pitch_tilt)
+		if tilt.length() < 0.65:
 			neutral_hold += delta
 			if neutral_hold >= 0.18:
 				gesture_armed = true
 		else:
 			neutral_hold = 0.0
-		if gesture_armed and Vector2(raw.x,raw.z).length() > 2.0 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
+		if gesture_armed and tilt.length() > 1.25 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
 			gesture_armed = false
 			neutral_hold = 0.0
-			if absf(raw.x) > absf(raw.z):
+			if absf(raw.x) > absf(pitch_tilt):
 				dodge_vector = Vector3(signf(raw.x)*0.52,-0.16,0)
 			else:
-				dodge_vector = Vector3(0,-0.18,signf(raw.z)*0.48)
+				dodge_vector = Vector3(0,-0.18,-signf(pitch_tilt)*0.48)
 			dodge_time = 0.0
 			dodge_cooldown = 0.65
 			stamina -= 6.0
@@ -337,7 +357,7 @@ func _process(delta):
 	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
 	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
 	var dodge_roll := -signf(dodge_vector.x)*0.20*sin(PI*clampf(dodge_time/0.48,0.0,1.0)) if dodge_time >= 0.0 else 0.0
-	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045+dodge_roll,minf(1.0,delta*12))
+	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+punch_camera_roll+dodge_roll,minf(1.0,delta*12))
 	dodge_offset = tangent*dodge_offset.x + radial*dodge_offset.z + Vector3.UP*dodge_offset.y
 	camera.position += dodge_offset
 	lock_camera(delta)
@@ -571,6 +591,8 @@ var player_step_phase: float = 0.0
 func update_player_hands(delta: float):
 	var twist_target := 0.0
 	var drive_target := 0.0
+	var yaw_target := 0.0
+	var roll_target := 0.0
 	for i in range(fists.size()):
 		var previous: Vector3 = fists[i].to_global(Vector3(0,0,-0.035))
 		var side := -1.0 if i == 0 else 1.0
@@ -615,6 +637,11 @@ func update_player_hands(delta: float):
 		elif phase >= 0.56:
 			reach = 1.0-smoothstep(0.56,1.0,phase)
 			pos = guard_pos.lerp(impact,reach)
+		if not clinch and not body_shot[i]:
+			pos.y += reach*0.13
+		if strike[i] >= 0.0:
+			yaw_target += side*reach*(0.12 if hooks[i] else 0.055)
+			roll_target += side*reach*0.085 if hooks[i] else 0.0
 		var shoulder_drive := reach*(0.035 if lead else 0.075)
 		var shoulder_turn := side*reach*(0.10 if lead else 0.22)
 		if hooks[i]:
@@ -673,6 +700,8 @@ func update_player_hands(delta: float):
 		if phase >= 0.25 and phase <= 0.72 and not landed[i]:
 			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
 
+	punch_camera_yaw = lerpf(punch_camera_yaw,yaw_target,1.0-exp(-delta*20.0))
+	punch_camera_roll = lerpf(punch_camera_roll,roll_target,1.0-exp(-delta*20.0))
 	player_twist = lerpf(player_twist,clampf(twist_target,-0.28,0.28),minf(delta*14.0,1.0))
 	player_drive = lerpf(player_drive,drive_target,minf(delta*14.0,1.0))
 
@@ -2155,7 +2184,7 @@ func lock_camera(delta: float):
 		return
 	var yaw := atan2(-direction.x,-direction.z)
 	var pitch := atan2(direction.y,Vector2(direction.x,direction.z).length())
-	camera.rotation.y = yaw
+	camera.rotation.y = yaw+punch_camera_yaw
 	camera.rotation.x = pitch
 
 func align_enemy_hand(hand: int, fore: int):
