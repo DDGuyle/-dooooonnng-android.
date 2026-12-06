@@ -470,6 +470,12 @@ func create_player_hands():
 		arm.material_override = skin
 		camera.add_child(arm)
 		arm.name = "PlayerForearm"+str(i)
+		var upper := MeshInstance3D.new()
+		upper.mesh = upper_arm_mesh()
+		upper.material_override = skin
+		camera.add_child(upper)
+		upper.name = "PlayerUpperArm"+str(i)
+		position_forearm(upper,Vector3(side*0.23,-0.34,0.04),Vector3(side*0.25,-0.58,-0.35))
 		position_forearm(arm,Vector3(side*0.25,-0.58,-0.35),Vector3(side*0.17,-0.32,-0.60))
 
 var player_twist: float = 0.0
@@ -552,6 +558,7 @@ func update_player_hands(delta: float):
 		bend = (bend-direction*bend.dot(direction)).normalized()
 		var elbow := shoulder + direction*(distance*0.5) + bend*sqrt(maxf(0.0,0.29*0.29-distance*distance*0.25))
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist)
+		position_forearm(camera.get_node("PlayerUpperArm"+str(i)) as MeshInstance3D,shoulder,elbow)
 		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
 			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
 
@@ -1361,6 +1368,17 @@ func glove_model(tint: Color, side: float) -> Node3D:
 	root.add_child(cuff)
 	cuff.rotation.x = PI/2.0
 	cuff.position.z = 0.12
+	var seam := TorusMesh.new()
+	seam.inner_radius = 0.067
+	seam.outer_radius = 0.072
+	seam.rings = 24
+	seam.ring_segments = 8
+	var piping := MeshInstance3D.new()
+	piping.mesh = seam
+	piping.material_override = trim
+	root.add_child(piping)
+	piping.rotation.x = PI/2.0
+	piping.position.z = 0.15
 	return root
 func glove_lobe(parent: Node3D,pos: Vector3,radii: Vector3,mat: Material):
 	var part := MeshInstance3D.new()
@@ -1501,3 +1519,18 @@ func import_player_forearms():
 
 func forearm_region(p: Vector3) -> bool:
 	return p.y >= -0.015 and p.y <= 0.295 and Vector2(p.x,p.z).length() < 0.105
+
+func upper_arm_mesh() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[Vector3] = [Vector3(-0.035,0.065,0.067),Vector3(0,0.080,0.078),Vector3(0.055,0.074,0.072),Vector3(0.12,0.066,0.069),Vector3(0.19,0.056,0.059),Vector3(0.25,0.046,0.049),Vector3(0.30,0.040,0.043)]
+	for j in range(rings.size()-1):
+		for k in range(24):
+			var a := forearm_vertex(rings[j],k)
+			var b := forearm_vertex(rings[j],k+1)
+			var c := forearm_vertex(rings[j+1],k)
+			var d := forearm_vertex(rings[j+1],k+1)
+			for vertex in [a,b,c,b,d,c]:
+				surface.add_vertex(vertex)
+	surface.generate_normals()
+	return surface.commit()
