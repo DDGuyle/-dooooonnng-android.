@@ -429,7 +429,7 @@ func aim_bone(index: int, child: int, target: Vector3):
 		parent_rotation = skeleton.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
 	var rotation := parent_rotation.inverse() * correction * pose.basis.orthonormalized().get_rotation_quaternion()
 	skeleton.set_bone_pose_rotation(index,rotation.normalized())
-	skeleton.force_update_all_bone_transforms()
+	skeleton.force_update_bone_child_transform(index)
 
 func apply_guard():
 	for side in ["Left","Right"]:
@@ -981,7 +981,7 @@ func pose_body_bone(index: int, yaw: float, lean: float, roll: float):
 	var pitch := Quaternion(local_axis*Vector3.RIGHT,lean)
 	var tilt := Quaternion(local_axis*Vector3.FORWARD,roll)
 	skeleton.set_bone_pose_rotation(index,(rest*turn*pitch*tilt).normalized())
-	skeleton.force_update_all_bone_transforms()
+	skeleton.force_update_bone_child_transform(index)
 
 func update_body_weight():
 	if not is_instance_valid(skeleton) or knocked_down:
@@ -1013,10 +1013,9 @@ func update_body_weight():
 		var local_shift := skeleton.global_transform.basis.inverse()*shift
 		if parent >= 0:
 			local_shift = skeleton.get_bone_global_pose(parent).basis.inverse()*local_shift
-		skeleton.set_bone_pose_position(hips,base+local_shift)
 		pose_body_bone(hips,twist*hip_drive*0.45,0.025,sway*0.025)
 		skeleton.set_bone_pose_position(hips,base+local_shift)
-		skeleton.force_update_all_bone_transforms()
+		skeleton.force_update_bone_child_transform(hips)
 	pose_body_bone(bone_index("Spine"),twist*drive*0.30,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
 	pose_body_bone(bone_index("Spine01"),twist*shoulder_drive*0.25,drive*0.025,0.0)
 	for side in ["Left","Right"]:
