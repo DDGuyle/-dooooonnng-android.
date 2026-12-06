@@ -601,11 +601,11 @@ func update_player_hands(delta: float):
 		var arc := Vector3.ZERO
 		if hooks[i]:
 			windup = guard_pos + Vector3(side*0.13,-0.025,0.08)
-			impact = Vector3(-side*0.09,-0.13,-0.46)
+			impact = Vector3(-side*0.025,-0.14,-0.49)
 			arc = Vector3(side*0.12,0.025,-0.045)
 		elif uppercuts[i]:
-			windup = guard_pos + Vector3(side*0.025,-0.19,0.055)
-			impact = Vector3(side*0.065,0.025,-0.47)
+			windup = guard_pos + Vector3(side*0.025,-0.15,0.055)
+			impact = Vector3(side*0.055,-0.08,-0.49)
 			arc = Vector3(0,-0.07,-0.08)
 		elif body_shot[i]:
 			impact.y = -0.40
@@ -654,11 +654,22 @@ func update_player_hands(delta: float):
 			line = wrist-shoulder
 			distance = line.length()
 		var direction := line.normalized()
-		var bend := Vector3(side*(0.85 if hooks[i] else 0.35),-0.45 if hooks[i] else -1.0,0.0)
+		var hook_blend := reach if hooks[i] else 0.0
+		var bend := Vector3(side*lerpf(0.35,1.0,hook_blend),lerpf(-1.0,-0.15,hook_blend),0.0)
 		bend = (bend-direction*bend.dot(direction)).normalized()
 		var solved_distance := maxf(distance,absf(upper_length-fore_length)+0.001)
 		var along := (upper_length*upper_length-fore_length*fore_length+solved_distance*solved_distance)/(2.0*solved_distance)
 		var elbow := shoulder+direction*along+bend*sqrt(maxf(0.0,upper_length*upper_length-along*along))
+		# Align the glove's longitudinal axis with the solved forearm, preserving palm roll.
+		var axis := (wrist-elbow).normalized()
+		var palm_x := fists[i].basis.x-axis*fists[i].basis.x.dot(axis)
+		if palm_x.length_squared() < 0.001:
+			palm_x = Vector3.UP.cross(axis)
+		if palm_x.length_squared() > 0.001:
+			palm_x = palm_x.normalized()
+			var glove_z := -axis
+			fists[i].basis = Basis(palm_x,glove_z.cross(palm_x).normalized(),glove_z)
+			fists[i].position = wrist-fists[i].basis*Vector3(0,-0.005,0.105)
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist,fists[i].transform.basis.x)
 		position_forearm(camera.get_node("PlayerUpperArm"+str(i)) as MeshInstance3D,shoulder,elbow)
 		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
