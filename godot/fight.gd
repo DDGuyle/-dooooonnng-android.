@@ -336,7 +336,8 @@ func _process(delta):
 	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
 	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
 	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
-	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045,minf(1.0,delta*8))
+	var dodge_roll := -signf(dodge_vector.x)*0.20*sin(PI*clampf(dodge_time/0.48,0.0,1.0)) if dodge_time >= 0.0 else 0.0
+	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045+dodge_roll,minf(1.0,delta*12))
 	dodge_offset = tangent*dodge_offset.x + radial*dodge_offset.z + Vector3.UP*dodge_offset.y
 	camera.position += dodge_offset
 	lock_camera(delta)
@@ -674,6 +675,9 @@ var previous_gravity: Vector3 = Vector3.ZERO
 var gravity_ready: bool = false
 var dash_velocity: Vector3 = Vector3.ZERO
 
+var dodge_step_direction: Vector3 = Vector3.ZERO
+var dodge_step_progress: float = 0.0
+
 func update_dodge(delta: float):
 	dodge_cooldown = maxf(0.0,dodge_cooldown-delta)
 	camera.position -= dodge_offset
@@ -682,11 +686,25 @@ func update_dodge(delta: float):
 		dodge_time = -1.0
 		return
 	if dodge_time >= 0.0:
+		if dodge_time == 0.0:
+			var radial := Vector3(camera.global_position.x-boxer.global_position.x,0,camera.global_position.z-boxer.global_position.z).normalized()
+			var tangent := Vector3(radial.z,0,-radial.x)
+			dodge_step_direction = tangent*dodge_vector.x+radial*dodge_vector.z
+			dodge_step_progress = 0.0
 		dodge_time += delta
-		if dodge_time >= 0.48:
+		var phase := clampf(dodge_time/0.48,0.0,1.0)
+		var progress := smoothstep(0.0,1.0,phase)
+		var travel := dodge_step_direction*(progress-dodge_step_progress)
+		dodge_step_progress = progress
+		var next := camera.position+travel
+		var separation := Vector2(next.x-boxer.global_position.x,next.z-boxer.global_position.z)
+		if separation.length() >= 0.50 or separation.length() > Vector2(camera.position.x-boxer.global_position.x,camera.position.z-boxer.global_position.z).length():
+			camera.position.x = clampf(next.x,-2.5,2.5)
+			camera.position.z = clampf(next.z,-2.5,2.5)
+		dodge_offset = Vector3(dodge_vector.x*0.16,dodge_vector.y*sin(PI*phase),dodge_vector.z*0.12)*sin(PI*phase)
+		if phase >= 1.0:
 			dodge_time = -1.0
-		else:
-			dodge_offset = dodge_vector*sin(PI*dodge_time/0.48)
+			dodge_offset = Vector3.ZERO
 
 var touch_pending: Vector2 = Vector2.ZERO
 var move_started: int = 0
