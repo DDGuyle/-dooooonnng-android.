@@ -590,7 +590,7 @@ func update_player_hands(delta: float):
 		if strike[i] >= 0.0:
 			strike[i] += delta
 			phase = clampf(strike[i]/duration,0.0,1.0)
-		var guard_pos := Vector3(side*0.18,-0.24,-0.48 if lead else -0.43)
+		var guard_pos := Vector3(side*0.145,-0.14,-0.40 if lead else -0.34)
 		if player_block(i) and not clinch and strike[i] < 0.0:
 			guard_pos = Vector3(side*0.105,-0.055,-0.30)
 		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
