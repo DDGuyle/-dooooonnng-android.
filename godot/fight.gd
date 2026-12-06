@@ -1044,6 +1044,9 @@ func read_breath(delta: float):
 			recovery += 1
 			breath_progress -= 1.0
 func _exit_tree():
+	var acoustic_bus := AudioServer.get_bus_index("RingAcoustics")
+	if acoustic_bus >= 0:
+		AudioServer.remove_bus(acoustic_bus)
 	if is_instance_valid(mic_player):
 		mic_player.stop()
 	if mic_bus_index >= 0 and mic_bus_index < AudioServer.bus_count and AudioServer.get_bus_name(mic_bus_index) == "BreathInput":
@@ -1388,8 +1391,8 @@ func update_limp_pose(delta: float):
 		skeleton.set_bone_pose_rotation(i,initial.slerp(target,blend))
 
 func init_sounds():
-	for kind in ["hit","body","shuffle","breath"]:
-		var duration := 0.16 if kind == "hit" else (0.25 if kind == "body" else (0.19 if kind == "shuffle" else 0.65))
+	for kind in ["hit","body","shuffle","breath","step"]:
+		var duration := 0.13 if kind == "step" else 0.16 if kind == "hit" else (0.25 if kind == "body" else (0.19 if kind == "shuffle" else 0.65))
 		var count := int(duration * 22050.0)
 		var data := PackedByteArray()
 		data.resize(count * 2)
@@ -1404,6 +1407,7 @@ func init_sounds():
 				"hit": sample = (noise * 0.45 + sin(TAU * 110.0 * t) * 0.55) * envelope
 				"body": sample = (filtered * 0.6 + sin(TAU * 65.0 * t) * 0.4) * envelope
 				"shuffle": sample = filtered * sin(PI * t / duration) * 0.55
+				"step": sample = (filtered*0.55+sin(TAU*85.0*t)*0.45)*exp(-t*32.0)
 				"breath": sample = filtered * pow(sin(PI * t / duration),2.0) * 0.4
 			data.encode_s16(i * 2,int(clampf(sample,-1.0,1.0) * 28000.0))
 		var stream := AudioStreamWAV.new()
@@ -1417,10 +1421,22 @@ var enemy_step_clock: float = 0.0
 var sound_pool: Array[AudioStreamPlayer3D] = []
 var sound_priorities: Array[int] = []
 
+var arena_audio_bus: int = -1
+
 func create_sound_pool():
+	AudioServer.add_bus()
+	arena_audio_bus = AudioServer.bus_count-1
+	AudioServer.set_bus_name(arena_audio_bus,"RingAcoustics")
+	var reverb := AudioEffectReverb.new()
+	reverb.room_size = 0.45
+	reverb.damping = 0.65
+	reverb.wet = 0.12
+	reverb.dry = 0.95
+	AudioServer.add_bus_effect(arena_audio_bus,reverb)
 	for i in range(16):
 		var source := AudioStreamPlayer3D.new()
 		source.max_distance = 12.0
+		source.bus = "RingAcoustics"
 		add_child(source)
 		sound_pool.append(source)
 		sound_priorities.append(0)
@@ -1458,15 +1474,15 @@ func update_sounds(delta: float):
 	step_clock -= delta
 	breath_clock -= delta
 	var speed := player_velocity.length()
-	if speed > 0.12 and step_clock <= 0.0 and not player_down and not knocked_down and not clinch:
+	if speed > 0.12 and step_clock <= 0.0 and not player_down and not rising and not clinch:
 		step_clock = clampf(0.5 / speed,0.35,0.85)
-		play_sound("shuffle",-13.0,camera.global_position-Vector3.UP*1.5)
+		play_sound("step" if speed > 0.35 else "shuffle",-13.0,camera.global_position-Vector3.UP*1.5)
 	enemy_step_clock -= delta
 	enemy_breath_clock -= delta
 	if is_instance_valid(boxer) and not knocked_down:
 		if enemy_velocity.length() > 0.12 and enemy_step_clock <= 0.0 and not clinch:
 			enemy_step_clock = clampf(0.42/enemy_velocity.length(),0.32,0.85)
-			play_sound("shuffle",-15.0,boxer.global_position)
+			play_sound("step" if enemy_velocity.length() > 0.35 else "shuffle",-15.0,boxer.global_position)
 		if enemy_breath_clock <= 0.0:
 			enemy_breath_clock = lerpf(1.0,3.2,clampf(enemy_energy/100.0,0.0,1.0))
 			play_sound("breath",lerpf(-12.0,-27.0,clampf(enemy_energy/100.0,0.0,1.0)),boxer.global_position+Vector3.UP*1.6)
