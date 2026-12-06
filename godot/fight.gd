@@ -83,7 +83,9 @@ func _ready():
 	cfg.load("user://settings.cfg")
 	touch_mode = int(cfg.get_value("controls","mode",0)) == 1
 	calibrated = touch_mode
-	ai_enabled = touch_mode
+	ai_enabled = true
+	if not touch_mode:
+		calibration_left = 0.65
 	graphics_quality = clampi(int(cfg.get_value("graphics","quality",1)),0,2)
 	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
 	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
@@ -127,7 +129,7 @@ func _ready():
 	batch_static_arena()
 	camera = Camera3D.new()
 	camera.position = Vector3(0,1.65,2.1)
-	camera.fov = 85
+	camera.fov = 65
 	add_child(camera)
 	camera.current = true
 	create_player_hands()
@@ -245,9 +247,9 @@ func _process(delta):
 		if calibration_left == 0.0 and calibration_samples >= 3:
 			neutral = calibration_sum / float(calibration_samples)
 			calibrated = neutral.length() > 5.0
-			ai_enabled = calibrated
 			gravity_ready = false
 	update_dodge(delta)
+	lock_camera(delta)
 	update_sounds(delta)
 	update_crowd(delta)
 	update_clinch(delta)
@@ -310,11 +312,11 @@ func _process(delta):
 		if gravity_ready and delta > 0.0:
 			var rate := (gravity-previous_gravity)/maxf(delta,0.008)
 			if gesture_armed and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
-				if absf(rate.x) > 16.0 and absf(raw.x) > 1.4 and rate.x*raw.x > 0.0:
+				if absf(rate.x) > 26.0 and absf(raw.x) > 2.0 and rate.x*raw.x > 0.0:
 					gesture_armed = false
 					dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
 					dodge_time = 0.0
-				elif absf(rate.z) > 16.0 and absf(raw.z) > 1.4 and rate.z*raw.z > 0.0:
+				elif absf(rate.z) > 26.0 and absf(raw.z) > 2.0 and rate.z*raw.z > 0.0:
 					gesture_armed = false
 					if raw.z > 0.0:
 						dodge_vector = Vector3(0,0.015,0.19)
@@ -331,22 +333,24 @@ func _process(delta):
 		filtered_tilt = filtered_tilt.lerp(raw, 1.0-exp(-delta*6.0))
 		lateral = tilt_axis(filtered_tilt.x)
 		forward = tilt_axis(-filtered_tilt.z)
-	var desired_velocity := Vector3(lateral * 0.40,0,-forward * 0.55)
+	var radial := Vector3(camera.position.x-boxer.position.x,0,camera.position.z-boxer.position.z).normalized() if is_instance_valid(boxer) else Vector3.BACK
+	var tangent := Vector3(radial.z,0,-radial.x)
+	var desired_velocity := tangent*lateral*0.32-radial*forward*0.45
 	if dodge_time >= 0.0:
 		desired_velocity = Vector3.ZERO
 	dash_velocity = dash_velocity.move_toward(Vector3.ZERO,delta*3.5)
 	player_velocity = player_velocity.move_toward(desired_velocity,delta * 3.0)
 	if is_zero_approx(lateral) and is_zero_approx(forward):
 		player_velocity = Vector3.ZERO
-	camera.position.z = clampf(camera.position.z + (player_velocity.z+dash_velocity.z) * delta,-2.5,2.5)
-	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
+	camera.position.z = clampf(camera.position.z + (player_velocity.z+radial.z*dash_velocity.z) * delta,-2.5,2.5)
+	camera.position.x = clampf(camera.position.x + (player_velocity.x+radial.x*dash_velocity.z) * delta,-2.5,2.5)
 	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
 	var bob := sin(player_step_phase)*minf(player_velocity.length()/0.55,1.0)*0.012
 	camera.position.y = lerpf(camera.position.y,1.65-absf(lateral)*0.06+bob-player_drive*0.15,minf(1.0,delta*8))
 	camera.rotation.z = lerpf(camera.rotation.z,-lateral*0.045+player_twist*0.045,minf(1.0,delta*8))
-	camera.rotation.y = lerpf(camera.rotation.y,player_twist*0.10,minf(1.0,delta*10))
-	camera.rotation.x = lerpf(camera.rotation.x,-player_drive*0.15,minf(1.0,delta*10))
+	dodge_offset = tangent*dodge_offset.x + radial*dodge_offset.z + Vector3.UP*dodge_offset.y
 	camera.position += dodge_offset
+	lock_camera(delta)
 
 func find_animator(root: Node) -> AnimationPlayer:
 	if root is AnimationPlayer:
@@ -2029,3 +2033,15 @@ func batch_static_arena():
 		for node in parts:
 			remove_child(node)
 			node.queue_free()
+
+func lock_camera(delta: float):
+	if not is_instance_valid(boxer) or player_down or rising or finished:
+		return
+	var target := boxer.global_position + Vector3.UP*1.35
+	var direction := target-camera.global_position
+	if direction.length_squared() < 0.001:
+		return
+	var yaw := atan2(-direction.x,-direction.z)
+	var pitch := atan2(direction.y,Vector2(direction.x,direction.z).length())
+	camera.rotation.y = yaw
+	camera.rotation.x = pitch
