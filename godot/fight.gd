@@ -85,6 +85,7 @@ func _ready():
 	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
 	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
 	create_crowd()
+	batch_crowd()
 	create_crowd_audio()
 	stance = int(cfg.get_value("boxing","stance",1))
 	var choice := int(cfg.get_value("boxing","opponent",0))
@@ -1404,6 +1405,8 @@ func update_crowd(delta: float):
 			elif gesture == 2:
 				arm.rotation.x -= excitement*0.25*sin(crowd_clock*6.0+phase+float(i))
 
+	update_crowd_batches()
+
 func glove_model(tint: Color, side: float) -> Node3D:
 	var root := Node3D.new()
 	var leather := StandardMaterial3D.new()
@@ -1746,3 +1749,41 @@ func update_diagnostics(delta: float):
 		Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0]
 	perf_worst_ms = 0.0
+
+var crowd_batches: Array[Dictionary] = []
+
+func batch_crowd():
+	var groups: Dictionary = {}
+	for person in crowd:
+		for node in person.find_children("*","MeshInstance3D",true,false):
+			var part := node as MeshInstance3D
+			var key := str(part.mesh.get_instance_id())+":"+str(part.material_override.get_instance_id())
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(part)
+	for key in groups:
+		var parts: Array = groups[key]
+		var first := parts[0] as MeshInstance3D
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = first.mesh
+		mm.instance_count = parts.size()
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = mm
+		batch.material_override = first.material_override
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(batch)
+		for node in parts:
+			var part := node as MeshInstance3D
+			part.hide()
+		crowd_batches.append({"batch":batch,"parts":parts})
+	update_crowd_batches()
+
+func update_crowd_batches():
+	for group in crowd_batches:
+		var batch := group["batch"] as MultiMeshInstance3D
+		var parts: Array = group["parts"]
+		var inverse := batch.global_transform.affine_inverse()
+		for i in range(parts.size()):
+			var part := parts[i] as MeshInstance3D
+			batch.multimesh.set_instance_transform(i,inverse*part.global_transform)
