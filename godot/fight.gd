@@ -90,7 +90,7 @@ func _ready():
 	env.environment.background_color = Color("#090909")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#aaaaaa")
-	env.environment.ambient_light_energy = 0.48
+	env.environment.ambient_light_energy = 0.30
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	add_child(env)
 	create_arena_lighting()
@@ -1419,18 +1419,20 @@ func forearm_vertex(ring: Vector3, segment: int) -> Vector3:
 	return Vector3(cos(angle)*ring.y,ring.x,sin(angle)*ring.z)
 
 func create_arena_lighting():
-	var positions: Array[Vector3] = [Vector3(-2.6,5.5,2.1),Vector3(2.6,5.5,-2.1)]
+	var positions: Array[Vector3] = [Vector3(-2.2,5.0,1.8),Vector3(2.1,4.8,-2.5)]
 	for i in range(positions.size()):
 		var spot := SpotLight3D.new()
 		add_child(spot)
 		spot.position = positions[i]
 		spot.look_at(Vector3(0,0.65,0),Vector3.UP)
 		spot.light_color = Color.WHITE
-		spot.light_energy = 5.0 if i == 0 else 3.2
+		spot.light_energy = 5.8 if i == 0 else 4.2
 		spot.spot_range = 12.0
-		spot.spot_angle = 43.0
-		spot.spot_angle_attenuation = 0.65
+		spot.spot_angle = 38.0
+		spot.spot_angle_attenuation = 1.15
 		spot.shadow_enabled = i == 0 and graphics_quality > 0
+		spot.shadow_bias = 0.08
+		spot.shadow_normal_bias = 0.5
 		var housing := MeshInstance3D.new()
 		var cylinder := CylinderMesh.new()
 		cylinder.top_radius = 0.21
@@ -1444,7 +1446,7 @@ func create_arena_lighting():
 		housing.position = positions[i] + Vector3.UP*0.18
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-35,145,0)
-	fill.light_energy = 0.18
+	fill.light_energy = 0.26
 	add_child(fill)
 func create_arena_shell():
 	box(Vector3(0,-0.36,0),Vector3(15,0.3,15),Color("#171717"))
