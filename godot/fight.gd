@@ -983,7 +983,7 @@ func update_body_weight():
 	pose_body_bone(bone_index("Spine"),twist*drive*0.30,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
 	pose_body_bone(bone_index("Spine1"),twist*shoulder_drive*0.25,drive*0.025,0.0)
 	for side in ["Left","Right"]:
-		var active := (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
+		var active: bool = (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
 		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,0.0)
 
 var step_lead: String = "Left"
