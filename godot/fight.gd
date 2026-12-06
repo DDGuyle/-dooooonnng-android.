@@ -1284,6 +1284,9 @@ func init_sounds():
 		stream.mix_rate = 22050
 		stream.data = data
 		sound_bank[kind] = stream
+var crowd_audio: Array[AudioStreamPlayer3D] = []
+var enemy_breath_clock: float = 0.0
+var enemy_step_clock: float = 0.0
 var sound_pool: Array[AudioStreamPlayer3D] = []
 var sound_priorities: Array[int] = []
 
