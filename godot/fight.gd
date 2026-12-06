@@ -1790,11 +1790,21 @@ shader_type spatial;
 uniform sampler2D diffuse_map : source_color, hint_default_white;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float rough = 0.8;
+uniform sampler2D normal_tex : hint_normal;
+uniform bool use_normal = false;
+uniform float normal_strength = 1.0;
+uniform vec2 uv_scale = vec2(1.0);
+uniform vec2 uv_offset = vec2(0.0);
 void fragment() {
-	vec4 tex = texture(diffuse_map, UV) * tint;
+	vec2 uv = UV * uv_scale + uv_offset;
+	vec4 tex = texture(diffuse_map, uv) * tint;
 	float gray = dot(tex.rgb, vec3(0.2126, 0.7152, 0.0722));
 	ALBEDO = vec3(clamp((gray - 0.5) * 1.12 + 0.5, 0.0, 1.0));
 	ROUGHNESS = rough;
+	if (use_normal) {
+		NORMAL_MAP = texture(normal_tex, uv).rgb;
+		NORMAL_MAP_DEPTH = normal_strength;
+	}
 }
 """
 	for node in boxer.find_children("*","MeshInstance3D",true,false):
@@ -1811,6 +1821,12 @@ void fragment() {
 				mat.set_shader_parameter("diffuse_map",original.albedo_texture)
 			mat.set_shader_parameter("tint",original.albedo_color)
 			mat.set_shader_parameter("rough",original.roughness)
+			mat.set_shader_parameter("uv_scale",Vector2(original.uv1_scale.x,original.uv1_scale.y))
+			mat.set_shader_parameter("uv_offset",Vector2(original.uv1_offset.x,original.uv1_offset.y))
+			if original.normal_enabled and original.normal_texture != null:
+				mat.set_shader_parameter("normal_tex",original.normal_texture)
+				mat.set_shader_parameter("use_normal",true)
+				mat.set_shader_parameter("normal_strength",original.normal_scale)
 			mesh_node.set_surface_override_material(i,mat)
 
 func ring_cylinder(a: Vector3,b: Vector3,radius: float,tint: Color):
