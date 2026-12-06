@@ -231,6 +231,9 @@ func calibrate():
 	player_velocity = Vector3.ZERO
 	calibrated = false
 
+var hud_clock: float = 0.0
+var hud_last: String = ""
+
 func _process(delta):
 	update_diagnostics(delta)
 	if calibration_left > 0.0:
@@ -254,7 +257,8 @@ func _process(delta):
 	update_boxing_steps(delta)
 	update_down(delta)
 	update_limp_pose(delta)
-	update_enemy_gloves()
+	if knocked_down or player_down or finished or rising or clinch:
+		update_enemy_gloves()
 	if rising:
 		camera.position.y = move_toward(camera.position.y,1.65,delta * 1.4)
 		camera.rotation.z = move_toward(camera.rotation.z,0.0,delta * 0.8)
@@ -265,16 +269,19 @@ func _process(delta):
 	if is_instance_valid(boxer) and not knocked_down:
 		boxer.rotation.x = lerpf(boxer.rotation.x, -reaction * 0.22 + gait_blend * gait_direction * 0.035, minf(delta * 9.0,1.0))
 		boxer.rotation.z = lerpf(boxer.rotation.z, sin(gait_phase)*gait_blend*0.025, minf(delta * 7.0,1.0))
-	if is_instance_valid(combat_label):
-		combat_label.text = "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
-		if player_health <= 0.0:
-			combat_label.text += " | НОКДАУН"
-		if knocked_down:
-			combat_label.text += " | НОКДАУН"
-	if is_instance_valid(combat_label) and (player_down or knocked_down):
-		combat_label.text += " | Счёт: %d | Подъём: %d/18" % [int(down_clock), recovery]
-	if finished:
-		combat_label.text = result_text
+	hud_clock += delta
+	if is_instance_valid(combat_label) and (hud_clock >= 0.10 or finished):
+		hud_clock = 0.0
+		var hud := "Ты: %d | Противник: %d\nСилы: %d | Силы соперника: %d" % [int(player_health),int(health),int(stamina),int(enemy_energy)]
+		if player_down or knocked_down:
+			hud += " | НОКДАУН | Счёт: %d" % int(down_clock)
+			if player_down:
+				hud += " | Подъём: %d/18" % recovery
+		if finished:
+			hud = result_text
+		if hud != hud_last:
+			combat_label.text = hud
+			hud_last = hud
 	if player_down or finished or rising or clinch:
 		dodge_offset = Vector3.ZERO
 		return
