@@ -289,6 +289,8 @@ func _process(delta):
 	if not calibrated:
 		dodge_offset = Vector3.ZERO
 		return
+	if touch_mode and move_finger >= 0 and Time.get_ticks_msec()-move_started > TOUCH_HOLD_MS:
+		touch_move = touch_pending
 	var lateral := touch_move.x
 	var forward := -touch_move.y
 	if not touch_mode:
@@ -645,7 +647,9 @@ func update_dodge(delta: float):
 		else:
 			dodge_offset = dodge_vector*sin(PI*dodge_time/0.48)
 
+var touch_pending: Vector2 = Vector2.ZERO
 var move_started: int = 0
+const TOUCH_HOLD_MS: int = 220
 
 func _unhandled_input(event: InputEvent):
 	if touch_mode:
@@ -654,10 +658,11 @@ func _unhandled_input(event: InputEvent):
 			var point: Vector2 = event.position/screen_size
 			if not event.pressed and event.index == move_finger:
 				move_finger = -1
+				touch_pending = Vector2.ZERO
 				touch_move = Vector2.ZERO
 				var swipe := point-move_origin
 				var elapsed := Time.get_ticks_msec()-move_started
-				if not player_down and not finished and not clinch and elapsed <= 220 and swipe.length() >= 0.065 and dodge_cooldown <= 0.0 and stamina >= 6.0:
+				if not player_down and not finished and not clinch and not rising and elapsed <= TOUCH_HOLD_MS and swipe.length() >= 0.065 and dodge_cooldown <= 0.0 and stamina >= 6.0:
 					if absf(swipe.x) > absf(swipe.y):
 						dodge_vector = Vector3(signf(swipe.x)*0.20,-0.035,0)
 						dodge_time = 0.0
@@ -671,12 +676,18 @@ func _unhandled_input(event: InputEvent):
 				return
 			if event.pressed and not player_down and not finished and not clinch and move_finger < 0 and absf(point.y-0.5) < 0.20 and absf(point.x-0.5) < 0.16:
 				move_finger = event.index
+				touch_pending = Vector2.ZERO
 				move_origin = point
 				move_started = Time.get_ticks_msec()
 				return
 		elif event is InputEventScreenDrag and event.index == move_finger:
 			if not player_down and not finished and not clinch:
-				touch_move = ((event.position/screen_size-move_origin)/0.09).limit_length()
+				var displacement: Vector2 = event.position/screen_size-move_origin
+				touch_pending = displacement.normalized()*clampf((displacement.length()-0.025)/0.065,0.0,1.0)
+				if Time.get_ticks_msec()-move_started > TOUCH_HOLD_MS:
+					touch_move = displacement.normalized()*clampf((displacement.length()-0.025)/0.065,0.0,1.0)
+				else:
+					touch_move = Vector2.ZERO
 			else:
 				touch_move = Vector2.ZERO
 			return
