@@ -122,6 +122,7 @@ func _ready():
 	if model != null:
 		boxer = model.instantiate() as Node3D
 		add_child(boxer)
+		monochrome_boxer()
 		boxer.position = Vector3(0,0,-0.65)
 		boxer.rotation.y = 0.18 * opponent_stance
 		# The source skeleton is in centimeters, while mesh vertices are in meters.
@@ -1534,3 +1535,33 @@ func upper_arm_mesh() -> ArrayMesh:
 				surface.add_vertex(vertex)
 	surface.generate_normals()
 	return surface.commit()
+
+func monochrome_boxer():
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+uniform sampler2D diffuse_map : source_color, hint_default_white;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float rough = 0.8;
+void fragment() {
+	vec4 tex = texture(diffuse_map, UV) * tint;
+	float gray = dot(tex.rgb, vec3(0.2126, 0.7152, 0.0722));
+	ALBEDO = vec3(clamp((gray - 0.5) * 1.12 + 0.5, 0.0, 1.0));
+	ROUGHNESS = rough;
+}
+"""
+	for node in boxer.find_children("*","MeshInstance3D",true,false):
+		var mesh_node := node as MeshInstance3D
+		if mesh_node.mesh == null:
+			continue
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var original := mesh_node.get_active_material(i) as StandardMaterial3D
+			if original == null:
+				continue
+			var mat := ShaderMaterial.new()
+			mat.shader = shader
+			if original.albedo_texture != null:
+				mat.set_shader_parameter("diffuse_map",original.albedo_texture)
+			mat.set_shader_parameter("tint",original.albedo_color)
+			mat.set_shader_parameter("rough",original.roughness)
+			mesh_node.set_surface_override_material(i,mat)
