@@ -201,10 +201,16 @@ func box(pos: Vector3, dimensions: Vector3, color: Color):
 	mesh.material_override = mat
 	mesh.position = pos
 	add_child(mesh)
+var calibration_left: float = 0.0
+var calibration_sum: Vector3 = Vector3.ZERO
+var calibration_samples: int = 0
+var gesture_armed: bool = false
+
 func calibrate():
 	if touch_mode:
 		return
-	if calibrated:
+	if calibrated or calibration_left > 0.0:
+		calibration_left = 0.0
 		calibrated = false
 		player_velocity = Vector3.ZERO
 		filtered_tilt = Vector3.ZERO
@@ -215,13 +221,27 @@ func calibrate():
 		return
 	gravity_ready = false
 	dash_velocity = Vector3.ZERO
-	neutral = Input.get_gravity()
+	calibration_left = 0.4
+	calibration_sum = Vector3.ZERO
+	calibration_samples = 0
+	gesture_armed = false
 	filtered_tilt = Vector3.ZERO
-	calibrated = neutral.length() > 0.1
-	ai_enabled = calibrated
+	player_velocity = Vector3.ZERO
+	calibrated = false
 
 func _process(delta):
 	update_diagnostics(delta)
+	if calibration_left > 0.0:
+		var sample := Input.get_gravity()
+		if sample.length() > 5.0 and sample.length() < 15.0:
+			calibration_sum += sample
+			calibration_samples += 1
+		calibration_left = maxf(0.0,calibration_left-delta)
+		if calibration_left == 0.0 and calibration_samples >= 3:
+			neutral = calibration_sum / float(calibration_samples)
+			calibrated = neutral.length() > 5.0
+			ai_enabled = calibrated
+			gravity_ready = false
 	update_dodge(delta)
 	update_sounds(delta)
 	update_crowd(delta)
@@ -274,13 +294,17 @@ func _process(delta):
 	if not touch_mode:
 		var gravity := Input.get_gravity()
 		var raw := gravity-neutral
+		if Vector2(raw.x,raw.z).length() < 0.8:
+			gesture_armed = true
 		if gravity_ready and delta > 0.0:
 			var rate := (gravity-previous_gravity)/maxf(delta,0.008)
-			if dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
-				if absf(rate.x) > 16.0 and absf(raw.x) > 1.4:
+			if gesture_armed and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
+				if absf(rate.x) > 16.0 and absf(raw.x) > 1.4 and rate.x*raw.x > 0.0:
+					gesture_armed = false
 					dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
 					dodge_time = 0.0
-				elif absf(rate.z) > 16.0 and absf(raw.z) > 1.4:
+				elif absf(rate.z) > 16.0 and absf(raw.z) > 1.4 and rate.z*raw.z > 0.0:
+					gesture_armed = false
 					if raw.z > 0.0:
 						dodge_vector = Vector3(0,0.015,0.19)
 						dodge_time = 0.0
@@ -293,7 +317,7 @@ func _process(delta):
 					stamina -= 6.0
 		previous_gravity = gravity
 		gravity_ready = true
-		filtered_tilt = filtered_tilt.lerp(raw, minf(delta * 6.0,1.0))
+		filtered_tilt = filtered_tilt.lerp(raw, 1.0-exp(-delta*6.0))
 		lateral = tilt_axis(filtered_tilt.x)
 		forward = tilt_axis(-filtered_tilt.z)
 	var desired_velocity := Vector3(lateral * 0.40,0,-forward * 0.55)
@@ -301,6 +325,8 @@ func _process(delta):
 		desired_velocity = Vector3.ZERO
 	dash_velocity = dash_velocity.move_toward(Vector3.ZERO,delta*3.5)
 	player_velocity = player_velocity.move_toward(desired_velocity,delta * 3.0)
+	if is_zero_approx(lateral) and is_zero_approx(forward):
+		player_velocity = Vector3.ZERO
 	camera.position.z = clampf(camera.position.z + (player_velocity.z+dash_velocity.z) * delta,-2.5,2.5)
 	camera.position.x = clampf(camera.position.x + player_velocity.x * delta,-2.5,2.5)
 	player_step_phase = fposmod(player_step_phase+player_velocity.length()*delta*TAU/0.40,TAU)
