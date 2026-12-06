@@ -213,25 +213,20 @@ var gesture_armed: bool = false
 func calibrate():
 	if touch_mode:
 		return
-	if calibrated or calibration_left > 0.0:
-		calibration_left = 0.0
-		calibrated = false
-		player_velocity = Vector3.ZERO
-		filtered_tilt = Vector3.ZERO
-		camera.rotation = Vector3.ZERO
-		gravity_ready = false
-		dash_velocity = Vector3.ZERO
-		dodge_time = -1.0
-		return
 	gravity_ready = false
 	dash_velocity = Vector3.ZERO
-	calibration_left = 0.4
+	dodge_time = -1.0
+	calibration_left = 0.65
 	calibration_sum = Vector3.ZERO
 	calibration_samples = 0
 	gesture_armed = false
+	neutral_hold = 0.0
 	filtered_tilt = Vector3.ZERO
 	player_velocity = Vector3.ZERO
 	calibrated = false
+
+var neutral_hold: float = 0.0
+var tilt_active: bool = false
 
 var hud_clock: float = 0.0
 var hud_last: String = ""
@@ -247,6 +242,8 @@ func _process(delta):
 		if calibration_left == 0.0 and calibration_samples >= 3:
 			neutral = calibration_sum / float(calibration_samples)
 			calibrated = neutral.length() > 5.0
+			tilt_active = false
+			neutral_hold = 0.0
 			gravity_ready = false
 	update_dodge(delta)
 	lock_camera(delta)
@@ -308,10 +305,15 @@ func _process(delta):
 		var gravity := Input.get_gravity()
 		var raw := gravity-neutral
 		if Vector2(raw.x,raw.z).length() < 0.8:
-			gesture_armed = true
+			neutral_hold += delta
+			if neutral_hold >= 0.18:
+				gesture_armed = true
+		else:
+			neutral_hold = 0.0
 		if gravity_ready and delta > 0.0:
 			var rate := (gravity-previous_gravity)/maxf(delta,0.008)
-			if gesture_armed and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
+			var angular_speed := Input.get_gyroscope().length()
+			if gesture_armed and angular_speed > 1.8 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
 				if absf(rate.x) > 26.0 and absf(raw.x) > 2.0 and rate.x*raw.x > 0.0:
 					gesture_armed = false
 					dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
@@ -330,9 +332,14 @@ func _process(delta):
 					stamina -= 6.0
 		previous_gravity = gravity
 		gravity_ready = true
-		filtered_tilt = filtered_tilt.lerp(raw, 1.0-exp(-delta*6.0))
-		lateral = tilt_axis(filtered_tilt.x)
-		forward = tilt_axis(-filtered_tilt.z)
+		filtered_tilt = filtered_tilt.lerp(raw, 1.0-exp(-delta*4.0))
+		var tilt_size := Vector2(filtered_tilt.x,filtered_tilt.z).length()
+		if tilt_active and tilt_size < 0.85:
+			tilt_active = false
+		elif not tilt_active and tilt_size > 1.35:
+			tilt_active = true
+		lateral = tilt_axis(filtered_tilt.x) if tilt_active else 0.0
+		forward = tilt_axis(-filtered_tilt.z) if tilt_active else 0.0
 	var radial := Vector3(camera.position.x-boxer.position.x,0,camera.position.z-boxer.position.z).normalized() if is_instance_valid(boxer) else Vector3.BACK
 	var tangent := Vector3(radial.z,0,-radial.x)
 	var desired_velocity := tangent*lateral*0.32-radial*forward*0.45
@@ -1721,9 +1728,9 @@ func create_arena_shell():
 
 func tilt_axis(value: float) -> float:
 	var magnitude := absf(value)
-	if magnitude <= 0.95:
+	if magnitude <= 1.0:
 		return 0.0
-	return signf(value) * clampf((magnitude - 0.95) / 3.0,0.0,1.0)
+	return signf(value) * clampf((magnitude - 1.0) / 3.5,0.0,1.0)
 
 # Reuse the actual source geometry in the forearm bone's bind space.
 func import_player_forearms():
