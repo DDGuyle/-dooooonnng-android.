@@ -172,7 +172,7 @@ func _ready():
 		panel.add_child(b)
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
-			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350,1.0))
+			"Вибрация": b.pressed.connect(func(): haptic(350))
 			"Микрофон": b.pressed.connect(enable_microphone)
 			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
@@ -438,13 +438,13 @@ func enemy_contact() -> bool:
 			block_t = minf(block_t,contact_fraction(start,finish,fists[i].to_global(Vector3(0,0,-0.035)),0.16))
 	if block_t < INF and block_t <= minf(head_t,body_t):
 		play_sound("body",-9.0,start.lerp(finish,block_t))
-		Input.vibrate_handheld(30)
+		haptic(30)
 		return true
 	if minf(head_t,body_t) == INF:
 		return false
 	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035+(2.0 if enemy_punch_kind != 0 else 0.0)))
 	play_sound("hit",-2.0,finish)
-	Input.vibrate_handheld(90)
+	haptic(90)
 	if player_health <= 0.0:
 		player_down = true
 		player_velocity = Vector3.ZERO
@@ -780,7 +780,7 @@ func _unhandled_input(event: InputEvent):
 					recent_hands.x += 1.0
 				else:
 					recent_hands.y += 1.0
-				Input.vibrate_handheld(35)
+				haptic(35)
 
 func contact_fraction(start: Vector3, finish: Vector3, center: Vector3, radius: float) -> float:
 	var offset := start-center
@@ -821,7 +821,7 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 				block_t = minf(block_t,contact_fraction(start,finish,skeleton.to_global(skeleton.get_bone_global_pose(idx).origin),0.17))
 	if block_t < INF and block_t <= minf(head_t,body_t):
 		play_sound("body",-10.0,start.lerp(finish,block_t))
-		Input.vibrate_handheld(25)
+		haptic(25)
 		return true
 	if minf(head_t,body_t) == INF:
 		return false
@@ -834,7 +834,7 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 	reaction = 1.0
 	crowd_excitement = 1.0
 	play_sound("body" if zone == 2 else "hit", -2.0, start.lerp(finish,minf(head_t,body_t)))
-	Input.vibrate_handheld(60)
+	haptic(60)
 	if health <= 0.0:
 		knocked_down = true
 		crowd_excitement = 3.0
@@ -1284,7 +1284,7 @@ func toggle_clinch():
 	if animator != null:
 		animator.pause()
 	play_sound("shuffle", -8.0, boxer.global_position)
-	Input.vibrate_handheld(45)
+	haptic(45)
 func update_clinch(delta: float):
 	clinch_cooldown = maxf(0.0,clinch_cooldown - delta)
 	if not clinch:
@@ -2157,3 +2157,18 @@ func curl_enemy_fingers(hand: int):
 				skeleton.set_bone_pose_rotation(joint,skeleton.get_bone_rest(joint).basis.get_rotation_quaternion()*Quaternion(local_axis,0.65))
 				skeleton.force_update_bone_children_transforms(joint)
 			joint = next
+
+func haptic(ms: int):
+	if OS.get_name() == "Android" and Engine.has_singleton("JavaClassWrapper") and Engine.has_singleton("AndroidRuntime"):
+		var wrapper = Engine.get_singleton("JavaClassWrapper")
+		var runtime = Engine.get_singleton("AndroidRuntime")
+		if runtime.has_method("getActivity"):
+			var activity = runtime.getActivity()
+			if activity != null:
+				var vibrator = activity.getSystemService("vibrator")
+				if vibrator != null and vibrator.hasVibrator():
+					var effect = wrapper.wrap("android.os.VibrationEffect")
+					if effect != null:
+						vibrator.vibrate(effect.createOneShot(ms,-1))
+						return
+	Input.vibrate_handheld(ms)
