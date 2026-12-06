@@ -397,7 +397,12 @@ func update_enemy_gloves():
 		var direction := (wrist-elbow).normalized()
 		glove.global_position = wrist+direction*0.075
 		if direction.length_squared() > 0.001:
-			glove.global_basis = Basis(Quaternion(Vector3.FORWARD,direction))
+			var z_axis := -direction
+			var x_axis := boxer.global_basis.x - z_axis*boxer.global_basis.x.dot(z_axis)
+			if x_axis.length_squared() < 0.001:
+				x_axis = boxer.global_basis.y.cross(z_axis)
+			x_axis = x_axis.normalized()
+			glove.global_basis = Basis(x_axis,z_axis.cross(x_axis).normalized(),z_axis)
 		glove.scale = Vector3.ONE
 
 func enemy_contact() -> bool:
@@ -581,12 +586,12 @@ func update_player_hands(delta: float):
 			phase = clampf(strike[i]/duration,0.0,1.0)
 		var guard_pos := Vector3(side*0.19,-0.25,-0.43 if lead else -0.37)
 		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
-		var impact := Vector3(side*0.065,-0.12,-0.57)
+		var impact := Vector3(side*0.035,0.015,-0.66)
 		var arc := Vector3.ZERO
 		if hooks[i]:
 			windup = guard_pos + Vector3(side*0.13,-0.025,0.08)
-			impact = Vector3(-side*0.025,-0.14,-0.49)
-			arc = Vector3(side*0.12,0.025,-0.045)
+			impact = Vector3(-side*0.025,0.015,-0.53)
+			arc = Vector3(side*0.19,0.035,-0.045)
 		elif uppercuts[i]:
 			windup = guard_pos + Vector3(side*0.025,-0.15,0.055)
 			impact = Vector3(side*0.055,-0.08,-0.49)
@@ -629,7 +634,7 @@ func update_player_hands(delta: float):
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.58)
 			fists[i].rotation.y = -side * 0.65
 		var wrist := fists[i].transform * Vector3(0,-0.005,0.105)
-		var shoulder := Vector3(side*0.23,-0.34,0.04-shoulder_drive)
+		var shoulder := Vector3(side*0.20,-0.23,-0.06-shoulder_drive)
 		shoulder.x -= side*absf(shoulder_turn)*0.12
 		shoulder.y += reach*(0.035 if uppercuts[i] else 0.012)
 		var line := wrist-shoulder
@@ -651,7 +656,8 @@ func update_player_hands(delta: float):
 		var elbow := shoulder+direction*along+bend*sqrt(maxf(0.0,upper_length*upper_length-along*along))
 		# Align the glove's longitudinal axis with the solved forearm, preserving palm roll.
 		var axis := (wrist-elbow).normalized()
-		var palm_x := fists[i].basis.x-axis*fists[i].basis.x.dot(axis)
+		var roll_reference := Vector3.RIGHT if not hooks[i] else fists[i].basis.x
+		var palm_x := roll_reference-axis*roll_reference.dot(axis)
 		if palm_x.length_squared() < 0.001:
 			palm_x = Vector3.UP.cross(axis)
 		if palm_x.length_squared() > 0.001:
@@ -1653,7 +1659,8 @@ func glove_model(tint: Color, side: float) -> Node3D:
 	var model := preload("res://boxing-glove.glb").instantiate() as Node3D
 	root.add_child(model)
 	model.rotation.x = -PI/2.0
-	model.scale = Vector3(side*0.145,0.145,0.145)
+	model.scale = Vector3(-side*0.115,0.115,0.115)
+	model.rotation.z = side*PI/2.0
 	model.position.z = -0.025
 	tint_glove(model,tint)
 	return root
