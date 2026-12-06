@@ -399,10 +399,19 @@ func enemy_contact() -> bool:
 		punch_time = -1.0
 	return true
 
+var bone_cache: Dictionary = {}
+
 func bone_index(suffix: String) -> int:
+	if not is_instance_valid(skeleton):
+		return -1
+	var key := suffix.to_lower()
+	if bone_cache.has(key):
+		return int(bone_cache[key])
 	for i in range(skeleton.get_bone_count()):
-		if skeleton.get_bone_name(i).to_lower().ends_with(suffix.to_lower()):
+		if skeleton.get_bone_name(i).to_lower().ends_with(key):
+			bone_cache[key] = i
 			return i
+	bone_cache[key] = -1
 	return -1
 
 func aim_bone(index: int, child: int, target: Vector3):
