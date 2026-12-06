@@ -258,7 +258,7 @@ func _process(delta):
 		camera.rotation.z = move_toward(camera.rotation.z,0.0,delta * 0.8)
 		if camera.position.y >= 1.65:
 			rising = false
-	stamina = minf(100.0, stamina + delta * 7.0)
+	stamina = minf(100.0, stamina + delta * (0.0 if clinch else 7.0))
 	reaction = move_toward(reaction, 0.0, delta * 3.0)
 	if is_instance_valid(boxer) and not knocked_down:
 		boxer.rotation.x = lerpf(boxer.rotation.x, -reaction * 0.22 + gait_blend * gait_direction * 0.035, minf(delta * 9.0,1.0))
@@ -1205,6 +1205,17 @@ func toggle_clinch():
 	moving = false
 	enemy_velocity = Vector3.ZERO
 	player_velocity = Vector3.ZERO
+	dash_velocity = Vector3.ZERO
+	dodge_time = -1.0
+	gesture_armed = false
+	gravity_ready = false
+	touch_move = Vector2.ZERO
+	touch_pending = Vector2.ZERO
+	move_finger = -1
+	combo_remaining = 0
+	counter_delay = -1.0
+	enemy_evade_time = -1.0
+	enemy_evade_offset = Vector3.ZERO
 	stop_gait()
 	if animator != null:
 		animator.pause()
@@ -1224,6 +1235,8 @@ func update_clinch(delta: float):
 	offset.y = 0.0
 	if offset.length() > 0.01:
 		var target := camera.global_position + offset.normalized() * 0.65
+		target.x = clampf(target.x,-2.5,2.5)
+		target.z = clampf(target.z,-2.5,2.5)
 		target.y = boxer.global_position.y
 		boxer.global_position = boxer.global_position.lerp(target,minf(delta * 6.0,1.0))
 	if clinch_time >= 3.0:
