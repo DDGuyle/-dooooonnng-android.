@@ -409,14 +409,19 @@ func enemy_contact() -> bool:
 	enemy_previous = finish
 	if punch_time < 0.19 or punch_time > 0.43:
 		return false
-	for i in range(fists.size()):
-		if strike[i] < 0.0 and segment_hits(start,finish,fists[i].to_global(Vector3(0,0,-0.035)),0.16):
-			play_sound("body",-9.0,finish)
-			Input.vibrate_handheld(30)
-			return true
 	var head := camera.global_position+Vector3(0,-0.06,0)
 	var body := camera.global_position+Vector3(0,-0.42,0)
-	if not segment_hits(start,finish,head,0.19) and not segment_hits(start,finish,body,0.26):
+	var head_t := contact_fraction(start,finish,head,0.19)
+	var body_t := contact_fraction(start,finish,body,0.26)
+	var block_t := INF
+	for i in range(fists.size()):
+		if strike[i] < 0.0:
+			block_t = minf(block_t,contact_fraction(start,finish,fists[i].to_global(Vector3(0,0,-0.035)),0.16))
+	if block_t < INF and block_t <= minf(head_t,body_t):
+		play_sound("body",-9.0,start.lerp(finish,block_t))
+		Input.vibrate_handheld(30)
+		return true
+	if minf(head_t,body_t) == INF:
 		return false
 	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035+(2.0 if enemy_punch_kind != 0 else 0.0)))
 	play_sound("hit",-2.0,finish)
@@ -731,6 +736,22 @@ func _unhandled_input(event: InputEvent):
 					recent_hands.y += 1.0
 				Input.vibrate_handheld(35)
 
+func contact_fraction(start: Vector3, finish: Vector3, center: Vector3, radius: float) -> float:
+	var offset := start-center
+	var motion := finish-start
+	var c := offset.length_squared()-radius*radius
+	if c <= 0.0:
+		return 0.0
+	var a := motion.length_squared()
+	if a < 0.0000001:
+		return INF
+	var b := offset.dot(motion)
+	var discriminant := b*b-a*c
+	if discriminant < 0.0:
+		return INF
+	var t := (-b-sqrt(discriminant))/a
+	return t if t >= 0.0 and t <= 1.0 else INF
+
 func segment_hits(start: Vector3, finish: Vector3, center: Vector3, radius: float) -> bool:
 	var closest := Geometry3D.get_closest_point_to_segment(center,start,finish)
 	return closest.distance_squared_to(center) <= radius*radius
@@ -744,19 +765,21 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 		var head_index := bone_index("Head")
 		if head_index >= 0:
 			head = skeleton.to_global(skeleton.get_bone_global_pose(head_index).origin)+Vector3(0,0.07,0)
+	var head_t := contact_fraction(start,finish,head,0.19)
+	var body_t := minf(contact_fraction(start,finish,boxer.to_global(Vector3(0,1.25,0.06))+enemy_evade_offset,0.29),contact_fraction(start,finish,boxer.to_global(Vector3(0,1.02,0.04))+enemy_evade_offset,0.25))
+	var block_t := INF
 	if guard and is_instance_valid(skeleton):
 		for side in ["Left","Right"]:
-			var idx := bone_index(side+"Hand")
-			if idx >= 0 and segment_hits(start,finish,skeleton.to_global(skeleton.get_bone_global_pose(idx).origin),0.17):
-				play_sound("body",-10.0,finish)
-				Input.vibrate_handheld(25)
-				return true
-	if segment_hits(start,finish,head,0.19):
-		zone = 1
-	elif segment_hits(start,finish,boxer.to_global(Vector3(0,1.25,0.06)+enemy_evade_offset),0.29) or segment_hits(start,finish,boxer.to_global(Vector3(0,1.02,0.04)+enemy_evade_offset),0.25):
-		zone = 2
-	if zone == 0:
+			var idx := bone_index(str(side)+"Hand")
+			if idx >= 0:
+				block_t = minf(block_t,contact_fraction(start,finish,skeleton.to_global(skeleton.get_bone_global_pose(idx).origin),0.17))
+	if block_t < INF and block_t <= minf(head_t,body_t):
+		play_sound("body",-10.0,start.lerp(finish,block_t))
+		Input.vibrate_handheld(25)
+		return true
+	if minf(head_t,body_t) == INF:
 		return false
+	zone = 1 if head_t <= body_t else 2
 	var damage := (12.0 if hooks[hand] else (11.0 if uppercuts[hand] else 8.0)) * (0.8 if zone == 2 else 1.0)
 	damage *= 0.55 + stamina * 0.0045
 	health = maxf(0.0, health - damage)
