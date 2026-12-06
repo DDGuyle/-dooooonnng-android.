@@ -81,6 +81,7 @@ func _ready():
 	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
 	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
 	create_crowd()
+	create_crowd_audio()
 	stance = int(cfg.get_value("boxing","stance",1))
 	var choice := int(cfg.get_value("boxing","opponent",0))
 	opponent_stance = (1 if randf() < 0.5 else -1) if choice == 0 else (1 if choice == 1 else -1)
@@ -1271,15 +1272,30 @@ func play_sound(kind: String, volume: float, location: Vector3):
 	source.global_position = location
 	source.finished.connect(source.queue_free)
 	source.play()
+var crowd_audio: Array[AudioStreamPlayer3D] = []
+var enemy_breath_clock: float = 0.0
+var enemy_step_clock: float = 0.0
+
 func update_sounds(delta: float):
+	for source in crowd_audio:
+		source.volume_db = lerpf(source.volume_db,-30.0+minf(crowd_excitement,2.0)*5.0,minf(delta*3.0,1.0))
 	if finished:
 		return
 	step_clock -= delta
 	breath_clock -= delta
-	var speed := maxf(enemy_velocity.length(),player_velocity.length())
+	var speed := player_velocity.length()
 	if speed > 0.12 and step_clock <= 0.0 and not player_down and not knocked_down and not clinch:
 		step_clock = clampf(0.5 / speed,0.35,0.85)
-		play_sound("shuffle",-13.0,boxer.global_position if is_instance_valid(boxer) and enemy_velocity.length() > player_velocity.length() else camera.global_position)
+		play_sound("shuffle",-13.0,camera.global_position-Vector3.UP*1.5)
+	enemy_step_clock -= delta
+	enemy_breath_clock -= delta
+	if is_instance_valid(boxer) and not knocked_down:
+		if enemy_velocity.length() > 0.12 and enemy_step_clock <= 0.0 and not clinch:
+			enemy_step_clock = clampf(0.42/enemy_velocity.length(),0.32,0.85)
+			play_sound("shuffle",-15.0,boxer.global_position)
+		if enemy_breath_clock <= 0.0:
+			enemy_breath_clock = lerpf(1.0,3.2,clampf(enemy_energy/100.0,0.0,1.0))
+			play_sound("breath",lerpf(-12.0,-27.0,clampf(enemy_energy/100.0,0.0,1.0)),boxer.global_position+Vector3.UP*1.6)
 	if breath_clock <= 0.0 and is_instance_valid(camera):
 		breath_clock = lerpf(0.9,3.0,stamina / 100.0)
 		play_sound("breath",lerpf(-9.0,-25.0,stamina / 100.0),camera.global_position)
@@ -1668,3 +1684,36 @@ func create_club_details():
 		ring_cylinder(Vector3(-6.7,4.65,6.6).rotated(Vector3.UP,angle),Vector3(6.7,4.65,6.6).rotated(Vector3.UP,angle),0.24,Color("#3b3b3b"))
 		for x in [-4.5,0.0,4.5]:
 			ring_cylinder(Vector3(x-0.045,4.65,6.6).rotated(Vector3.UP,angle),Vector3(x+0.045,4.65,6.6).rotated(Vector3.UP,angle),0.26,steel)
+
+func create_crowd_audio():
+	var rate := 16000
+	var count := rate*6
+	var data := PackedByteArray()
+	data.resize(count*2)
+	var low := 0.0
+	var mid := 0.0
+	for i in range(count):
+		var t := float(i)/float(rate)
+		var noise := randf_range(-1.0,1.0)
+		low = lerpf(low,noise,0.025)
+		mid = lerpf(mid,noise,0.16)
+		var envelope := minf(1.0,minf(t,6.0-t)*8.0)
+		var murmur := (low*0.65+mid*0.35)*(0.65+0.35*sin(TAU*0.7*t)*sin(TAU*1.3*t))
+		data.encode_s16(i*2,int(clampf(murmur*envelope,-1.0,1.0)*28000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = count
+	for side in range(4):
+		var source := AudioStreamPlayer3D.new()
+		source.stream = stream
+		source.volume_db = -30.0
+		source.max_distance = 15.0
+		source.unit_size = 5.0
+		source.pitch_scale = randf_range(0.92,1.08)
+		add_child(source)
+		source.position = Vector3(0,1.4,4.6).rotated(Vector3.UP,float(side)*PI/2.0)
+		source.play(float(side)*1.3)
+		crowd_audio.append(source)
