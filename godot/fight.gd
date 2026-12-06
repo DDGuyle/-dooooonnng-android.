@@ -520,8 +520,8 @@ func apply_guard():
 			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
 		if enemy_feint:
 			extension *= 0.35
-		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.13,-0.28+extension*0.24,0.08+extension*0.29)
-		var wrist := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08*(1.0-extension)-lateral*0.07*extension+defensive_bias*(1.0-extension),-0.16*(1.0-extension),0.18+extension*0.53)
+		var elbow := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.045,-0.28+extension*0.24,0.11+extension*0.26)
+		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.13*(1.0-extension)-lateral*0.07*extension+defensive_bias*(1.0-extension),0.045*(1.0-extension),0.28+extension*0.43)
 		if extension > 0.0:
 			var basis := boxer.global_transform.basis
 			if enemy_punch_kind == 1:
@@ -609,7 +609,7 @@ func update_player_hands(delta: float):
 		if strike[i] >= 0.0:
 			strike[i] += delta
 			phase = clampf(strike[i]/duration,0.0,1.0)
-		var guard_pos := Vector3(side*0.19,-0.25,-0.43 if lead else -0.37)
+		var guard_pos := Vector3(side*0.145,-0.14,-0.40 if lead else -0.34)
 		if player_block(i) and not clinch and strike[i] < 0.0:
 			guard_pos = Vector3(side*0.105,-0.055,-0.30)
 		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
@@ -672,6 +672,8 @@ func update_player_hands(delta: float):
 			fists[i].position = Vector3(side * 0.22,-0.12,-0.65)
 			fists[i].position.x += side*sin(clinch_time*5.0)*0.018
 			fists[i].rotation.y = -side * 0.65
+		if clinch and strike[i] < 0.0:
+			fists[i].rotation = Vector3(0.0,0.0,0.0)
 		var wrist := fists[i].transform * Vector3(0,-0.005,0.105)
 		var shoulder := Vector3(side*0.20,-0.23,-0.06-shoulder_drive)
 		shoulder.x -= side*absf(shoulder_turn)*0.12
@@ -702,6 +704,9 @@ func update_player_hands(delta: float):
 		if palm_x.length_squared() > 0.001:
 			palm_x = palm_x.normalized()
 			var glove_z := -axis
+			if clinch and strike[i] < 0.0:
+				glove_z = Vector3.BACK
+				palm_x = Vector3.RIGHT
 			fists[i].basis = Basis(palm_x,glove_z.cross(palm_x).normalized(),glove_z)
 			fists[i].position = wrist-fists[i].basis*Vector3(0,-0.005,0.105)
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist,fists[i].transform.basis.x)
@@ -1243,7 +1248,7 @@ func update_body_weight():
 	pose_body_bone(bone_index("Spine01"),twist*shoulder_drive*0.25,drive*0.025,0.0)
 	for side in ["Left","Right"]:
 		var active: bool = (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
-		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,0.0)
+		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,-0.07 if side == "Left" else 0.07)
 
 var step_lead: String = "Left"
 var step_lead_locked: bool = false
@@ -1498,7 +1503,11 @@ func update_limp_pose(delta: float):
 		return
 	limp_time += delta
 	var progress := smoothstep(0.0,0.75,limp_time)
-	var recovery_progress := smoothstep(5.5,7.0,down_clock) if enemy_falls < 3 and enemy_energy > 20.0 else 0.0
+	var can_rise := enemy_falls < 3 and enemy_energy > 20.0
+	var sit := smoothstep(4.5,5.5,down_clock) if can_rise else 0.0
+	var push := smoothstep(5.5,6.3,down_clock) if can_rise else 0.0
+	var stand := smoothstep(6.3,7.0,down_clock) if can_rise else 0.0
+	var recovery_progress := sit*0.65+push*0.25+stand*0.10
 	var tilt := progress*(1.0-recovery_progress)
 	var p := fall_origin+fall_direction*0.35*progress
 	fall_body.global_position = Vector3(clampf(p.x,-2.1,2.1),standing_y+lerpf(0.9,0.32,tilt),clampf(p.z,-2.1,2.1))
@@ -1522,6 +1531,23 @@ func update_limp_pose(delta: float):
 		var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 		var target := rest * Quaternion(Vector3.RIGHT,angle)
 		skeleton.set_bone_pose_rotation(i,initial.slerp(target,blend))
+	if sit > 0.0:
+		var crouch := sit*(1.0-stand)
+		for side in ["Left","Right"]:
+			var sign_side := 1.0 if side == "Left" else -1.0
+			var thigh := bone_index(side+"UpLeg")
+			var shin := bone_index(side+"Leg")
+			var foot := bone_index(side+"Foot")
+			var arm := bone_index(side+"Arm")
+			var fore := bone_index(side+"ForeArm")
+			var hand := bone_index(side+"Hand")
+			var base := fall_origin+fall_direction*0.35
+			aim_bone(thigh,shin,base+Vector3(sign_side*0.18,0.36,0.24))
+			aim_bone(shin,foot,base+Vector3(sign_side*0.18,0.06,0.32))
+			if stand < 0.8:
+				aim_bone(arm,fore,base+Vector3(sign_side*0.32,0.28+push*0.15,-0.12))
+				aim_bone(fore,hand,base+Vector3(sign_side*0.34,0.06+stand*0.9,-0.12))
+		fall_body.global_position.y = standing_y+lerpf(0.32,0.9,stand)+0.08*crouch
 
 func init_sounds():
 	for kind in ["hit","body","shuffle","breath","step"]:
@@ -1751,7 +1777,7 @@ func glove_model(tint: Color, side: float) -> Node3D:
 	root.add_child(model)
 	model.rotation.x = -PI/2.0
 	model.scale = Vector3(-side*0.115,0.115,0.115)
-	model.rotation.y = side*PI/2.0
+	model.rotation.y = 0.0
 	model.position.z = -0.025
 	tint_glove(model,tint)
 	return root
