@@ -140,6 +140,7 @@ func _ready():
 			skeleton = rigs[0] as Skeleton3D
 			# Keep original bind pose and geometry during scale diagnosis.
 			skeleton.reset_bone_poses()
+			import_player_forearms()
 			apply_guard()
 			add_glove("LeftHand")
 			add_glove("RightHand")
@@ -981,7 +982,7 @@ func update_body_weight():
 		skeleton.set_bone_pose_position(hips,base+local_shift)
 		skeleton.force_update_all_bone_transforms()
 	pose_body_bone(bone_index("Spine"),twist*drive*0.30,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
-	pose_body_bone(bone_index("Spine1"),twist*shoulder_drive*0.25,drive*0.025,0.0)
+	pose_body_bone(bone_index("Spine01"),twist*shoulder_drive*0.25,drive*0.025,0.0)
 	for side in ["Left","Right"]:
 		var active: bool = (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
 		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,0.0)
@@ -1446,3 +1447,57 @@ func tilt_axis(value: float) -> float:
 	if magnitude <= 0.95:
 		return 0.0
 	return signf(value) * clampf((magnitude - 0.95) / 3.0,0.0,1.0)
+
+# Reuse the actual source geometry in the forearm bone's bind space.
+func import_player_forearms():
+	var meshes := boxer.find_children("*","MeshInstance3D",true,false)
+	for node in meshes:
+		var source := node as MeshInstance3D
+		if source.mesh == null or source.skin == null:
+			continue
+		for i in range(2):
+			var side := "Left" if i == 0 else "Right"
+			var bone := bone_index(side+"ForeArm")
+			var hand := bone_index(side+"Hand")
+			if bone < 0 or hand < 0:
+				continue
+			var bind := -1
+			for j in range(source.skin.get_bind_count()):
+				if str(source.skin.get_bind_name(j)) == skeleton.get_bone_name(bone) or source.skin.get_bind_bone(j) == bone:
+					bind = j
+					break
+			if bind < 0:
+				continue
+			var inverse_bind := source.skin.get_bind_pose(bind)
+			var length := skeleton.get_bone_rest(hand).origin.length()
+			if length < 0.001:
+				continue
+			var factor := 0.29/length
+			var surface := SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var count := 0
+			for k in range(source.mesh.get_surface_count()):
+				var arrays := source.mesh.surface_get_arrays(k)
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				if indices.is_empty():
+					continue
+				for t in range(0,indices.size()-2,3):
+					var a := (inverse_bind*vertices[indices[t]])*factor
+					var b := (inverse_bind*vertices[indices[t+1]])*factor
+					var c := (inverse_bind*vertices[indices[t+2]])*factor
+					if not forearm_region(a) or not forearm_region(b) or not forearm_region(c):
+						continue
+					surface.add_vertex(a)
+					surface.add_vertex(b)
+					surface.add_vertex(c)
+					count += 1
+			if count > 100:
+				surface.generate_normals()
+				var arm := camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D
+				arm.mesh = surface.commit()
+				print("PLAYER FOREARM source triangles=",count)
+		return
+
+func forearm_region(p: Vector3) -> bool:
+	return p.y >= -0.015 and p.y <= 0.295 and Vector2(p.x,p.z).length() < 0.105
