@@ -95,7 +95,7 @@ func _ready():
 	add_child(env)
 	create_arena_lighting()
 	create_arena_shell()
-	box(Vector3(0,-0.16,0),Vector3(6.6,0.3,6.6),Color("#595959"))
+	create_ring_canvas()
 	var floor_body := StaticBody3D.new()
 	var floor_collision := CollisionShape3D.new()
 	var floor_shape := BoxShape3D.new()
@@ -106,12 +106,15 @@ func _ready():
 	add_child(floor_body)
 	for x in [-3.1,3.1]:
 		for z in [-3.1,3.1]:
-			box(Vector3(x,0.85,z),Vector3(0.18,1.7,0.18),Color("#333333"))
-			box(Vector3(x,1.05,z),Vector3(0.32,0.9,0.32),Color("#aaaaaa"))
+			ring_cylinder(Vector3(x,0.0,z),Vector3(x,1.7,z),0.09,Color("#333333"))
+			ring_cylinder(Vector3(x,0.45,z),Vector3(x,1.53,z),0.15,Color("#aaaaaa"))
 	for y in [0.45,0.8,1.15,1.5]:
 		for side in [-3.1,3.1]:
-			box(Vector3(side,y,0),Vector3(0.045,0.045,6.2),Color("#dddddd"))
-			box(Vector3(0,y,side),Vector3(6.2,0.045,0.045),Color("#dddddd"))
+			ring_cylinder(Vector3(side,y,-3.1),Vector3(side,y,3.1),0.023,Color("#dddddd"))
+			ring_cylinder(Vector3(-3.1,y,side),Vector3(3.1,y,side),0.023,Color("#dddddd"))
+			for end in [-1.0,1.0]:
+				ring_cylinder(Vector3(side,y,end*2.83),Vector3(side,y,end*3.04),0.035,Color("#777777"))
+				ring_cylinder(Vector3(end*2.83,y,side),Vector3(end*3.04,y,side),0.035,Color("#777777"))
 	camera = Camera3D.new()
 	camera.position = Vector3(0,1.65,2.1)
 	camera.fov = 85
@@ -1567,3 +1570,43 @@ void fragment() {
 			mat.set_shader_parameter("tint",original.albedo_color)
 			mat.set_shader_parameter("rough",original.roughness)
 			mesh_node.set_surface_override_material(i,mat)
+
+func ring_cylinder(a: Vector3,b: Vector3,radius: float,tint: Color):
+	var instance := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = a.distance_to(b)
+	mesh.radial_segments = 12
+	mesh.rings = 1
+	instance.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.roughness = 0.85
+	instance.material_override = mat
+	add_child(instance)
+	instance.position = (a+b)*0.5
+	instance.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
+
+func create_ring_canvas():
+	var instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(6.6,0.3,6.6)
+	instance.mesh = mesh
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+void fragment() {
+	vec2 p = UV * 180.0;
+	float weave = sin(p.x * 6.28318) * sin(p.y * 6.28318);
+	float grain = fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453);
+	float detail = 1.0-smoothstep(0.1,0.8,max(length(dFdx(p)),length(dFdy(p))));
+	ALBEDO = vec3(0.35 + (weave*0.018 + (grain-0.5)*0.035)*detail);
+	ROUGHNESS = 0.96;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	instance.material_override = mat
+	add_child(instance)
+	instance.position = Vector3(0,-0.16,0)
