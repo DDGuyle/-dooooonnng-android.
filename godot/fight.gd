@@ -494,8 +494,8 @@ func apply_guard():
 			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
 		if enemy_feint:
 			extension *= 0.35
-		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08,-0.24+extension*0.20,0.12+extension*0.25)
-		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.07+defensive_bias*(1.0-extension),-0.02,0.29+extension*0.42)
+		var elbow := shoulder + boxer.global_transform.basis * Vector3(lateral*0.13,-0.28+extension*0.24,0.08+extension*0.29)
+		var wrist := shoulder + boxer.global_transform.basis * Vector3(lateral*0.08*(1.0-extension)-lateral*0.07*extension+defensive_bias*(1.0-extension),-0.16*(1.0-extension),0.18+extension*0.53)
 		if extension > 0.0:
 			var basis := boxer.global_transform.basis
 			if enemy_punch_kind == 1:
