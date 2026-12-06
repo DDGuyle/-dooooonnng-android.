@@ -428,6 +428,14 @@ func enemy_contact() -> bool:
 	Input.vibrate_handheld(90)
 	if player_health <= 0.0:
 		player_down = true
+		player_velocity = Vector3.ZERO
+		dash_velocity = Vector3.ZERO
+		dodge_time = -1.0
+		touch_move = Vector2.ZERO
+		touch_pending = Vector2.ZERO
+		move_finger = -1
+		strike = [-1.0,-1.0]
+		touches.clear()
 		player_falls += 1
 		down_clock = 0.0
 		recovery = 0
@@ -793,7 +801,7 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 		enemy_falls += 1
 		down_clock = 0.0
 		fall_side = -1.0 if hand == 0 else 1.0
-		begin_fall(hand)
+		begin_fall(hand,finish-start)
 		moving = false
 		if animator != null:
 			animator.pause()
@@ -967,6 +975,9 @@ func update_down(delta: float):
 		if recovery >= 18 and down_clock >= 2.0 and player_falls < 3 and down_clock < 10.0:
 			player_down = false
 			player_health = 35.0
+			gravity_ready = false
+			gesture_armed = false
+			filtered_tilt = Vector3.ZERO
 			rising = true
 			touches.clear()
 			ai_wait = 2.0
@@ -976,6 +987,9 @@ func update_down(delta: float):
 	elif knocked_down:
 		if enemy_falls < 3 and down_clock >= 7.0 and enemy_energy > 20.0:
 			end_fall()
+			foot_locks.clear()
+			foot_swinging.clear()
+			foot_ground_heights.clear()
 			knocked_down = false
 			health = 30.0
 			ai_wait = 2.0
@@ -1287,7 +1301,7 @@ func handle_clinch_gesture(event: InputEvent) -> bool:
 		return true
 	return consumed_touches.has(idx)
 
-func begin_fall(hand: int):
+func begin_fall(hand: int, impact_motion: Vector3 = Vector3.ZERO):
 	if is_instance_valid(fall_body):
 		return
 	stop_gait()
@@ -1301,6 +1315,7 @@ func begin_fall(hand: int):
 	fall_origin = boxer.global_position
 	fall_body = RigidBody3D.new()
 	fall_body.mass = 78.0
+	fall_body.continuous_cd = true
 	fall_body.linear_damp = 1.1
 	fall_body.angular_damp = 1.6
 	var collider := CollisionShape3D.new()
@@ -1315,8 +1330,13 @@ func begin_fall(hand: int):
 	var direction := fall_origin - camera.global_position
 	direction.y = 0.0
 	direction = direction.normalized()
-	if hooks[hand]:
+	var horizontal := Vector3(impact_motion.x,0,impact_motion.z)
+	if horizontal.length_squared() > 0.000001:
+		direction = (direction*0.25+horizontal.normalized()*0.75).normalized()
+	elif hooks[hand]:
 		direction = (direction * 0.35 + camera.global_transform.basis.x * (1.0 if hand == 0 else -1.0)).normalized()
+	if direction.length_squared() < 0.000001:
+		direction = Vector3.FORWARD
 	fall_body.apply_central_impulse(direction * 65.0)
 	play_sound("body", -3.0, fall_origin)
 	fall_body.apply_torque_impulse(Vector3.UP.cross(direction) * 55.0)
