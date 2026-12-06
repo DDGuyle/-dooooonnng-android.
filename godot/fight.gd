@@ -1300,6 +1300,16 @@ func create_crowd():
 	arm_mesh.height = 0.48
 	arm_mesh.radial_segments = 6
 	arm_mesh.rings = 3
+	var leg_mesh := CapsuleMesh.new()
+	leg_mesh.radius = 0.085
+	leg_mesh.height = 0.70
+	leg_mesh.radial_segments = 6
+	leg_mesh.rings = 3
+	var hair_mesh := SphereMesh.new()
+	hair_mesh.radius = 0.123
+	hair_mesh.height = 0.14
+	hair_mesh.radial_segments = 8
+	hair_mesh.rings = 3
 	var materials: Array[StandardMaterial3D] = []
 	for shade in [0.12,0.19,0.26,0.34,0.42]:
 		var mat := StandardMaterial3D.new()
@@ -1314,15 +1324,22 @@ func create_crowd():
 				var depth := 4.1 + float(row)*0.85
 				person.position = Vector3(along, float(row)*0.42, depth).rotated(Vector3.UP,float(side)*PI/2.0)
 				person.rotation.y = float(side)*PI/2.0 + PI
-				person.scale = Vector3.ONE * randf_range(0.87,1.12)
+				var height := randf_range(0.87,1.12)
+				person.scale = Vector3(randf_range(0.82,1.18),height,randf_range(0.90,1.12))
 				var mat := materials[randi_range(0,materials.size()-1)]
 				crowd_part(person,torso_mesh,mat,Vector3(0,0.95,0))
-				crowd_part(person,head_mesh,materials[3],Vector3(0,1.43,0))
+				crowd_part(person,head_mesh,materials[randi_range(2,4)],Vector3(0,1.43,0))
 				for hand in [-1,1]:
 					var pivot := Node3D.new()
 					person.add_child(pivot)
 					pivot.position = Vector3(float(hand)*0.22,1.19,0)
 					crowd_part(pivot,arm_mesh,mat,Vector3(0,-0.2,0))
+				for leg in [-1,1]:
+					crowd_part(person,leg_mesh,materials[randi_range(0,2)],Vector3(float(leg)*0.10,0.35,0))
+				if randf() < 0.75:
+					crowd_part(person,hair_mesh,materials[randi_range(0,1)],Vector3(0,1.49,0))
+				person.set_meta("reaction",randf_range(0.35,1.0))
+				person.set_meta("gesture",randi_range(0,2))
 				person.set_meta("phase",randf_range(0.0,TAU))
 				person.set_meta("base_y",person.position.y)
 				crowd.append(person)
@@ -1344,11 +1361,19 @@ func update_crowd(delta: float):
 		var phase: float = person.get_meta("phase")
 		var base: float = person.get_meta("base_y")
 		var wave := sin(crowd_clock*2.1+phase)
+		var reaction: float = person.get_meta("reaction")
+		var gesture: int = person.get_meta("gesture")
+		var excitement := minf(crowd_excitement,2.0)*reaction
 		person.rotation.z = wave*0.035
 		person.position.y = base + absf(wave)*0.025 + maxf(0.0,sin(crowd_clock*5.0+phase))*crowd_excitement*0.035
 		for i in range(2,4):
 			var arm := person.get_child(i) as Node3D
-			arm.rotation.x = -0.15 - minf(crowd_excitement,2.0)*(0.65+0.25*wave)
+			arm.rotation.x = -0.15 - excitement*(0.65+0.25*wave)
+			arm.rotation.z = (1.0 if i == 2 else -1.0)*(0.12+excitement*(0.22 if gesture == 0 else 0.08))
+			if gesture == 1 and i == 3:
+				arm.rotation.x *= 0.35
+			elif gesture == 2:
+				arm.rotation.x -= excitement*0.25*sin(crowd_clock*6.0+phase+float(i))
 
 func glove_model(tint: Color, side: float) -> Node3D:
 	var root := Node3D.new()
