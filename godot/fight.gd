@@ -70,6 +70,10 @@ var move_finger: int = -1
 var move_origin: Vector2 = Vector2.ZERO
 var stance := 1
 var opponent_stance := 1
+var perf_label: Label
+var perf_clock: float = 0.0
+var perf_worst_ms: float = 0.0
+
 func _ready():
 	init_sounds()
 	var cfg := ConfigFile.new()
@@ -174,6 +178,15 @@ func _ready():
 	# Debug model label intentionally hidden.
 	combat_label = Label.new()
 	panel.add_child(combat_label)
+	var diagnostics := Button.new()
+	diagnostics.text = "FPS / диагностика"
+	panel.add_child(diagnostics)
+	perf_label = Label.new()
+	perf_label.add_theme_font_size_override("font_size",18)
+	perf_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	perf_label.hide()
+	panel.add_child(perf_label)
+	diagnostics.pressed.connect(func(): perf_label.visible = not perf_label.visible)
 func box(pos: Vector3, dimensions: Vector3, color: Color):
 	var mesh := MeshInstance3D.new()
 	var shape := BoxMesh.new()
@@ -1717,3 +1730,19 @@ func create_crowd_audio():
 		source.position = Vector3(0,1.4,4.6).rotated(Vector3.UP,float(side)*PI/2.0)
 		source.play(float(side)*1.3)
 		crowd_audio.append(source)
+
+func update_diagnostics(delta: float):
+	if not is_instance_valid(perf_label) or not perf_label.visible:
+		return
+	perf_clock += delta
+	perf_worst_ms = maxf(perf_worst_ms,delta*1000.0)
+	if perf_clock < 1.0:
+		return
+	perf_clock = 0.0
+	perf_label.text = "FPS: %d / %d | max %.1f ms\nDraw calls: %d | primitives: %d\nRAM engine: %.1f MiB | video: %.1f MiB" % [
+		Engine.get_frames_per_second(),Engine.max_fps,perf_worst_ms,
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+		Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0]
+	perf_worst_ms = 0.0
