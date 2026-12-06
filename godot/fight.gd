@@ -156,7 +156,6 @@ func _ready():
 			skeleton = rigs[0] as Skeleton3D
 			# Keep original bind pose and geometry during scale diagnosis.
 			skeleton.reset_bone_poses()
-			import_player_forearms()
 			apply_guard()
 			add_glove("LeftHand")
 			add_glove("RightHand")
@@ -640,7 +639,7 @@ func update_player_hands(delta: float):
 		if clinch:
 			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
 			fists[i].rotation.y = -side * 0.65
-		var wrist := fists[i].transform * Vector3(0,-0.02,0.12)
+		var wrist := fists[i].transform * Vector3(0,-0.005,0.105)
 		var shoulder := Vector3(side*0.23,-0.34,0.04-shoulder_drive)
 		shoulder.x -= side*absf(shoulder_turn)*0.12
 		shoulder.y += reach*(0.035 if uppercuts[i] else 0.012)
@@ -651,7 +650,7 @@ func update_player_hands(delta: float):
 		var max_reach := upper_length+fore_length-0.008
 		if distance > max_reach:
 			fists[i].position -= line.normalized()*(distance-max_reach)
-			wrist = fists[i].transform * Vector3(0,-0.02,0.12)
+			wrist = fists[i].transform * Vector3(0,-0.005,0.105)
 			line = wrist-shoulder
 			distance = line.length()
 		var direction := line.normalized()
@@ -1664,17 +1663,30 @@ func position_forearm(arm: MeshInstance3D, elbow: Vector3, wrist: Vector3, roll_
 	arm.scale = Vector3(1,axis.length()/0.29,1)
 
 func anatomical_forearm() -> ArrayMesh:
+	var rings: Array[Vector3] = [Vector3(-0.012,0.038,0.040),Vector3(0.0,0.043,0.043),Vector3(0.035,0.050,0.047),Vector3(0.075,0.052,0.045),Vector3(0.12,0.047,0.040),Vector3(0.19,0.038,0.032),Vector3(0.25,0.030,0.026),Vector3(0.29,0.029,0.025),Vector3(0.31,0.028,0.024)]
+	return smooth_arm_mesh(rings)
+
+func smooth_arm_mesh(rings: Array[Vector3]) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: Array[Vector3] = [Vector3(0,0.038,0.042),Vector3(0.035,0.052,0.055),Vector3(0.075,0.057,0.049),Vector3(0.12,0.049,0.044),Vector3(0.19,0.039,0.034),Vector3(0.25,0.031,0.027),Vector3(0.29,0.030,0.025)]
+	surface.set_smooth_group(0)
 	for j in range(rings.size()-1):
 		for k in range(24):
 			var a := forearm_vertex(rings[j],k)
 			var b := forearm_vertex(rings[j],k+1)
 			var c := forearm_vertex(rings[j+1],k)
 			var d := forearm_vertex(rings[j+1],k+1)
-			for vertex in [a,b,c,b,d,c]:
+			for vertex in [a,c,b,b,c,d]:
 				surface.add_vertex(vertex)
+	for end in [0,rings.size()-1]:
+		var ring: Vector3 = rings[end]
+		for k in range(24):
+			var center := Vector3(0,ring.x,0)
+			var a := forearm_vertex(ring,k)
+			var b := forearm_vertex(ring,k+1)
+			for vertex in ([center,a,b] if end == 0 else [center,b,a]):
+				surface.add_vertex(vertex)
+	surface.index()
 	surface.generate_normals()
 	return surface.commit()
 
