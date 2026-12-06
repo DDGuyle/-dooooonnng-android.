@@ -38,6 +38,36 @@ jobs:
           printf '\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$HOME/.android/debug.keystore" >> ~/.config/godot/editor_settings-4.4.tres
           sed -i 's|^keystore/debug=.*|keystore/debug="'"$HOME"'/.android/debug.keystore"|; s|^keystore/debug_user=.*|keystore/debug_user="androiddebugkey"|; s|^keystore/debug_password=.*|keystore/debug_password="android"|' godot/export_presets.cfg
           ls -l "$ANDROID_HOME/build-tools" "$ANDROID_HOME/platform-tools" ~/.local/share/godot/export_templates/4.4.1.stable/android_debug.apk
+      - name: Generate reduced skinned boxer mesh
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+          cat > /tmp/reduce_boxer.py <<'PY'
+          import bpy, os
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          source = os.path.abspath("godot/boxer-rigged.glb")
+          bpy.ops.import_scene.gltf(filepath=source)
+          meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+          def triangles():
+              return sum(sum(len(p.vertices)-2 for p in o.data.polygons) for o in meshes)
+          before = triangles()
+          assert before > 0
+          rigs = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
+          assert rigs and any(o.vertex_groups for o in meshes)
+          ratio = min(1.0, 40000 / before)
+          for o in meshes:
+              bpy.context.view_layer.objects.active = o
+              mod = o.modifiers.new("Mobile decimation", 'DECIMATE')
+              mod.ratio = ratio
+              bpy.ops.object.modifier_apply(modifier=mod.name)
+          after = triangles()
+          print("BOXER triangles:", before, "->", after)
+          assert 0 < after <= 45000
+          assert any(o.vertex_groups for o in meshes)
+          bpy.ops.export_scene.gltf(filepath=source+".optimized.glb", export_format='GLB', export_skins=True, export_animations=True)
+          os.replace(source+".optimized.glb", source)
+          PY
+          blender -b --python-exit-code 1 --python /tmp/reduce_boxer.py
       - name: Import and export
         run: |
           mkdir -p godot/build
