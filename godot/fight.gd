@@ -1092,9 +1092,12 @@ func update_body_weight():
 var step_lead: String = "Left"
 var step_lead_locked: bool = false
 
+var foot_ground_heights: Dictionary = {}
+
 func update_boxing_steps(delta: float):
 	if not is_instance_valid(skeleton) or knocked_down:
 		foot_locks.clear()
+		foot_ground_heights.clear()
 		foot_swinging.clear()
 		step_lead_locked = false
 		return
@@ -1127,8 +1130,11 @@ func update_boxing_steps(delta: float):
 		var knee := skeleton.to_global(skeleton.get_bone_global_pose(shin).origin)
 		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
 		var basis := boxer.global_transform.basis.orthonormalized()
+		var foot_basis := skeleton.get_bone_global_pose(foot).basis.orthonormalized()
 		var neutral_foot := ankle+basis*Vector3(lateral*0.035,0.0,lateral*float(opponent_stance)*0.075)
-		neutral_foot.y = ankle.y-enemy_evade_offset.y
+		if not foot_ground_heights.has(key):
+			foot_ground_heights[key] = ankle.y-enemy_evade_offset.y+0.025
+		neutral_foot.y = float(foot_ground_heights[key])
 		var cycle := fposmod(gait_phase/TAU+(0.0 if key == step_lead else 0.5),1.0)
 		var swinging := cycle < 0.42 and gait_blend > 0.02
 		if not foot_locks.has(key):
@@ -1170,6 +1176,11 @@ func update_boxing_steps(delta: float):
 		var knee_target := hip+direction*along+bend*sqrt(maxf(0.0,upper*upper-along*along))
 		aim_bone(thigh,shin,knee_target)
 		aim_bone(shin,foot,hip+direction*distance)
+		var parent := skeleton.get_bone_parent(foot)
+		if parent >= 0:
+			var parent_basis := skeleton.get_bone_global_pose(parent).basis.orthonormalized()
+			skeleton.set_bone_pose_rotation(foot,(parent_basis.inverse()*foot_basis).get_rotation_quaternion())
+			skeleton.force_update_bone_child_transform(foot)
 
 func toggle_clinch():
 	if clinch:
