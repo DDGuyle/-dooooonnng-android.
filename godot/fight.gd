@@ -164,7 +164,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Микрофон","В меню"]:
+	for title in ["Калибровка","Микрофон","Вибрация","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(120,42)
@@ -1049,9 +1049,6 @@ func _exit_tree():
 	if mic_bus_index >= 0 and mic_bus_index < AudioServer.bus_count and AudioServer.get_bus_name(mic_bus_index) == "BreathInput":
 		AudioServer.remove_bus(mic_bus_index)
 		mic_bus_index = -1
-	var bus := AudioServer.get_bus_index("BreathInput")
-	if bus >= 0:
-		AudioServer.remove_bus(bus)
 
 var gait_phase: float = 0.0
 var gait_blend: float = 0.0
