@@ -609,6 +609,11 @@ func update_player_hands(delta: float):
 			arc = Vector3(0,-0.07,-0.08)
 		elif body_shot[i]:
 			impact.y = -0.40
+		if clinch:
+			guard_pos = Vector3(side*0.25,-0.20,-0.40)
+			windup = guard_pos+Vector3(side*0.025,-0.10,0.06)
+			impact = Vector3(side*0.06,-0.34 if body_shot[i] else -0.15,-0.48)
+			arc = Vector3(side*0.035,-0.035,0)
 		var reach := 0.0
 		var pos := guard_pos
 		if phase > 0.0 and phase < 0.18:
@@ -636,8 +641,8 @@ func update_player_hands(delta: float):
 			strike[i] = -1.0
 			if not landed[i] and not clinch and not knocked_down and randf() < 0.55:
 				counter_delay = randf_range(0.16,0.28)
-		if clinch:
-			fists[i].position = Vector3(side * 0.32,-0.12,-0.78)
+		if clinch and strike[i] < 0.0:
+			fists[i].position = Vector3(side * 0.32,-0.12,-0.58)
 			fists[i].rotation.y = -side * 0.65
 		var wrist := fists[i].transform * Vector3(0,-0.005,0.105)
 		var shoulder := Vector3(side*0.23,-0.34,0.04-shoulder_drive)
@@ -672,7 +677,7 @@ func update_player_hands(delta: float):
 			fists[i].position = wrist-fists[i].basis*Vector3(0,-0.005,0.105)
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist,fists[i].transform.basis.x)
 		position_forearm(camera.get_node("PlayerUpperArm"+str(i)) as MeshInstance3D,shoulder,elbow)
-		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
+		if phase >= 0.25 and phase <= 0.72 and not landed[i]:
 			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
 
 	player_twist = lerpf(player_twist,clampf(twist_target,-0.28,0.28),minf(delta*14.0,1.0))
@@ -748,8 +753,6 @@ func _unhandled_input(event: InputEvent):
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if handle_clinch_gesture(event):
 			return
-	if clinch:
-		return
 	if finished:
 		return
 	if player_down:
@@ -825,6 +828,8 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 	zone = 1 if head_t <= body_t else 2
 	var damage := (12.0 if hooks[hand] else (11.0 if uppercuts[hand] else 8.0)) * (0.8 if zone == 2 else 1.0)
 	damage *= 0.55 + stamina * 0.0045
+	if clinch:
+		damage *= 0.65
 	health = maxf(0.0, health - damage)
 	reaction = 1.0
 	crowd_excitement = 1.0
