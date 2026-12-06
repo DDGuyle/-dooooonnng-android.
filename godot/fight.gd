@@ -82,10 +82,9 @@ func _ready():
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
 	touch_mode = int(cfg.get_value("controls","mode",0)) == 1
-	calibrated = touch_mode
+	calibrated = true
+	gesture_armed = true
 	ai_enabled = true
-	if not touch_mode:
-		calibration_left = 0.65
 	graphics_quality = clampi(int(cfg.get_value("graphics","quality",1)),0,2)
 	Engine.max_fps = 30 if int(cfg.get_value("graphics","fps",1)) == 0 else 60
 	get_viewport().scaling_3d_scale = [0.75,0.85,1.0][graphics_quality]
@@ -165,7 +164,7 @@ func _ready():
 	var panel := VBoxContainer.new()
 	panel.position = Vector2(24,24)
 	ui.add_child(panel)
-	for title in ["Калибровка","Микрофон","Вибрация","В меню"]:
+	for title in ["Микрофон","В меню"]:
 		var b := Button.new()
 		b.text = title
 		b.custom_minimum_size = Vector2(120,42)
@@ -240,18 +239,6 @@ func motion_gravity() -> Vector3:
 
 func _process(delta):
 	update_diagnostics(delta)
-	if calibration_left > 0.0:
-		var sample := motion_gravity()
-		if sample.length() > 5.0 and sample.length() < 15.0:
-			calibration_sum += sample
-			calibration_samples += 1
-		calibration_left = maxf(0.0,calibration_left-delta)
-		if calibration_left == 0.0 and calibration_samples >= 3:
-			neutral = calibration_sum / float(calibration_samples)
-			calibrated = neutral.length() > 5.0
-			tilt_active = false
-			neutral_hold = 0.0
-			gravity_ready = false
 	update_dodge(delta)
 	lock_camera(delta)
 	update_sounds(delta)
@@ -301,44 +288,27 @@ func _process(delta):
 	if moving and is_instance_valid(boxer):
 		elapsed += delta
 		boxer.position.z = -0.65 + sin(elapsed * 1.4) * 0.35
-	if not calibrated and not touch_mode:
-		var fallback := motion_gravity()
-		if calibration_left <= 0.0 and fallback.length() > 5.0 and fallback.length() < 15.0:
-			neutral = fallback
-			calibrated = true
-			gesture_armed = true
-		else:
-			dodge_offset = Vector3.ZERO
-			return
 	if touch_mode and move_finger >= 0 and Time.get_ticks_msec()-move_started > TOUCH_HOLD_MS:
 		touch_move = touch_pending
 	var lateral := touch_move.x
 	var forward := -touch_move.y
 	if not touch_mode:
 		var gravity := motion_gravity()
-		if gravity.length() < 5.0 or gravity.length() > 15.0:
-			return
-		filtered_tilt = filtered_tilt.lerp(gravity-neutral,1.0-exp(-delta*14.0))
-		var raw := filtered_tilt
-		var pitch_axis := Vector3(0,-neutral.z,neutral.y).normalized()
-		var pitch_tilt := raw.dot(pitch_axis)
-		var tilt := Vector2(raw.x,pitch_tilt)
-		if tilt.length() < 0.65:
-			neutral_hold += delta
-			if neutral_hold >= 0.18:
+		if gravity.length() > 5.0 and gravity.length() < 15.0:
+			# Fixed portrait reference: upright phone, top edge tilted away 20 degrees.
+			var tilt := Vector2(rad_to_deg(atan2(gravity.x,absf(gravity.y))),rad_to_deg(atan2(gravity.z,absf(gravity.y)))-20.0)
+			if absf(tilt.x) < 7.0 and absf(tilt.y) < 7.0:
 				gesture_armed = true
-		else:
-			neutral_hold = 0.0
-		if gesture_armed and tilt.length() > 1.25 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
-			gesture_armed = false
-			neutral_hold = 0.0
-			if absf(raw.x) > absf(pitch_tilt):
-				dodge_vector = Vector3(signf(raw.x)*0.52,-0.16,0)
-			else:
-				dodge_vector = Vector3(0,-0.18,-signf(pitch_tilt)*0.48)
-			dodge_time = 0.0
-			dodge_cooldown = 0.65
-			stamina -= 6.0
+			if gesture_armed and maxf(absf(tilt.x),absf(tilt.y)) >= 15.0 and dodge_time < 0.0 and dodge_cooldown <= 0.0:
+				gesture_armed = false
+				if absf(tilt.x) > absf(tilt.y):
+					dodge_vector = Vector3(signf(tilt.x)*0.65,-0.23,0)
+				else:
+					dodge_vector = Vector3(0,-0.25,-signf(tilt.y)*0.65)
+				dodge_time = 0.0
+				dodge_cooldown = 0.50
+				stamina = maxf(0.0,stamina-4.0)
+
 		lateral = 0.0
 		forward = 0.0
 
@@ -423,7 +393,7 @@ func update_enemy_gloves():
 				x_axis = boxer.global_basis.y.cross(z_axis)
 			x_axis = x_axis.normalized()
 			glove.global_basis = Basis(x_axis,z_axis.cross(x_axis).normalized(),z_axis)
-		glove.scale = Vector3.ONE
+		glove.scale = Vector3.ONE*1.22
 
 func enemy_contact() -> bool:
 	if enemy_feint:
@@ -609,7 +579,7 @@ func update_player_hands(delta: float):
 		if strike[i] >= 0.0:
 			strike[i] += delta
 			phase = clampf(strike[i]/duration,0.0,1.0)
-		var guard_pos := Vector3(side*0.145,-0.14,-0.40 if lead else -0.34)
+		var guard_pos := Vector3(side*0.18,-0.24,-0.48 if lead else -0.43)
 		if player_block(i) and not clinch and strike[i] < 0.0:
 			guard_pos = Vector3(side*0.105,-0.055,-0.30)
 		var windup := guard_pos + Vector3(side*0.025,-0.015,0.045)
@@ -642,6 +612,11 @@ func update_player_hands(delta: float):
 			pos = guard_pos.lerp(impact,reach)
 		if not clinch and not body_shot[i]:
 			pos.y += reach*0.13
+			if is_instance_valid(skeleton):
+				var head_index := bone_index("Head")
+				if head_index >= 0:
+					var head_local := camera.to_local(skeleton.to_global(skeleton.get_bone_global_pose(head_index).origin))
+					pos.y = lerpf(pos.y,head_local.y+0.06,reach)
 		if strike[i] >= 0.0:
 			yaw_target += side*reach*(0.12 if hooks[i] else 0.055)
 			roll_target += side*reach*0.085 if hooks[i] else 0.0
@@ -704,6 +679,9 @@ func update_player_hands(delta: float):
 		if palm_x.length_squared() > 0.001:
 			palm_x = palm_x.normalized()
 			var glove_z := -axis
+			if strike[i] >= 0.0 and not hooks[i] and not uppercuts[i]:
+				glove_z = (-axis).lerp(Vector3.BACK,reach*0.85).normalized()
+				palm_x = (Vector3.RIGHT-glove_z*glove_z.x).normalized()
 			if clinch and strike[i] < 0.0:
 				glove_z = Vector3.BACK
 				palm_x = Vector3.RIGHT
@@ -1052,7 +1030,7 @@ func update_enemy(delta: float):
 	enemy_velocity = enemy_velocity.move_toward(desired, delta * 3.5)
 	boxer.position += enemy_velocity * delta
 	if distance > 0.01:
-		boxer.rotation.y = lerp_angle(boxer.rotation.y, atan2(offset.x,offset.z) + 0.18 * opponent_stance, minf(delta * 6.0,1.0))
+		boxer.rotation.y = lerp_angle(boxer.rotation.y, atan2(offset.x,offset.z) + 0.38 * opponent_stance, minf(delta * 6.0,1.0))
 	update_gait(desired.dot(offset) < 0.0)
 	boxer.position.x = clampf(boxer.position.x,-2.5,2.5)
 	boxer.position.z = clampf(boxer.position.z,-2.5,2.5)
@@ -1236,7 +1214,7 @@ func update_body_weight():
 	if hips >= 0:
 		skeleton.reset_bone_pose(hips)
 		var base := skeleton.get_bone_pose_position(hips)
-		var shift := boxer.global_transform.basis.orthonormalized()*(Vector3(sway*0.025+weight_shift,-0.025-absf(sway)*0.008+vertical_drive,forward_drive)+enemy_evade_offset)
+		var shift := boxer.global_transform.basis.orthonormalized()*(Vector3(sway*0.025+weight_shift,-0.065-absf(sway)*0.008+vertical_drive,forward_drive-0.09)+enemy_evade_offset)
 		var parent := skeleton.get_bone_parent(hips)
 		var local_shift := skeleton.global_transform.basis.inverse()*shift
 		if parent >= 0:
@@ -1244,8 +1222,8 @@ func update_body_weight():
 		pose_body_bone(hips,twist*hip_drive*0.45,0.025,sway*0.025)
 		skeleton.set_bone_pose_position(hips,base+local_shift)
 		skeleton.force_update_bone_child_transform(hips)
-	pose_body_bone(bone_index("Spine"),twist*drive*0.30,drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
-	pose_body_bone(bone_index("Spine01"),twist*shoulder_drive*0.25,drive*0.025,0.0)
+	pose_body_bone(bone_index("Spine"),twist*drive*0.30,-0.16+drive*0.035+enemy_evade_offset.z*0.7,-sway*0.015+enemy_evade_offset.x*0.7)
+	pose_body_bone(bone_index("Spine01"),twist*shoulder_drive*0.25,-0.07+drive*0.025,0.0)
 	for side in ["Left","Right"]:
 		var active: bool = (side == "Left" and punch_side == 1) or (side == "Right" and punch_side == -1)
 		pose_body_bone(bone_index(str(side)+"Shoulder"),twist*shoulder_drive*0.12 if active else 0.0,0.0,-0.07 if side == "Left" else 0.07)
@@ -1776,7 +1754,7 @@ func glove_model(tint: Color, side: float) -> Node3D:
 	var model := preload("res://boxing-glove.glb").instantiate() as Node3D
 	root.add_child(model)
 	model.rotation.x = -PI/2.0
-	model.scale = Vector3(-side*0.115,0.115,0.115)
+	model.scale = Vector3(side*0.115,0.115,0.115)
 	model.rotation.y = 0.0
 	model.position.z = -0.025
 	tint_glove(model,tint)
@@ -2279,16 +2257,4 @@ func curl_enemy_fingers(hand: int):
 			joint = next
 
 func haptic(ms: int):
-	if OS.get_name() == "Android" and Engine.has_singleton("JavaClassWrapper") and Engine.has_singleton("AndroidRuntime"):
-		var wrapper = Engine.get_singleton("JavaClassWrapper")
-		var runtime = Engine.get_singleton("AndroidRuntime")
-		if runtime.has_method("getActivity"):
-			var activity = runtime.getActivity()
-			if activity != null:
-				var vibrator = activity.getSystemService("vibrator")
-				if vibrator != null and vibrator.hasVibrator():
-					var effect = wrapper.wrap("android.os.VibrationEffect")
-					if effect != null:
-						vibrator.vibrate(effect.createOneShot(ms,-1))
-						return
-	Input.vibrate_handheld(ms)
+	Input.vibrate_handheld(ms,1.0)
