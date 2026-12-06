@@ -608,16 +608,21 @@ func update_player_hands(delta: float):
 		shoulder.y += reach*(0.035 if uppercuts[i] else 0.012)
 		var line := wrist-shoulder
 		var distance := line.length()
-		if distance > 0.58:
-			fists[i].position -= line.normalized()*(distance-0.58)
+		var upper_length := 0.31
+		var fore_length := 0.27
+		var max_reach := upper_length+fore_length-0.008
+		if distance > max_reach:
+			fists[i].position -= line.normalized()*(distance-max_reach)
 			wrist = fists[i].transform * Vector3(0,-0.02,0.12)
 			line = wrist-shoulder
 			distance = line.length()
 		var direction := line.normalized()
-		var bend := Vector3(side*0.35,-1,0)
+		var bend := Vector3(side*(0.85 if hooks[i] else 0.35),-0.45 if hooks[i] else -1.0,0.0)
 		bend = (bend-direction*bend.dot(direction)).normalized()
-		var elbow := shoulder + direction*(distance*0.5) + bend*sqrt(maxf(0.0,0.29*0.29-distance*distance*0.25))
-		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist)
+		var solved_distance := maxf(distance,absf(upper_length-fore_length)+0.001)
+		var along := (upper_length*upper_length-fore_length*fore_length+solved_distance*solved_distance)/(2.0*solved_distance)
+		var elbow := shoulder+direction*along+bend*sqrt(maxf(0.0,upper_length*upper_length-along*along))
+		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist,fists[i].transform.basis.x)
 		position_forearm(camera.get_node("PlayerUpperArm"+str(i)) as MeshInstance3D,shoulder,elbow)
 		if not clinch and phase >= 0.25 and phase <= 0.72 and not landed[i]:
 			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
@@ -1524,10 +1529,18 @@ func glove_lobe(parent: Node3D,pos: Vector3,radii: Vector3,mat: Material):
 	parent.add_child(part)
 	part.position = pos
 	part.scale = radii
-func position_forearm(arm: MeshInstance3D, elbow: Vector3, wrist: Vector3):
+func position_forearm(arm: MeshInstance3D, elbow: Vector3, wrist: Vector3, roll_axis: Vector3 = Vector3.ZERO):
 	var axis := wrist-elbow
+	if axis.length_squared() < 0.000001:
+		return
 	arm.position = elbow
-	arm.quaternion = Quaternion(Vector3.UP,axis.normalized())
+	var y := axis.normalized()
+	var x := roll_axis-y*roll_axis.dot(y)
+	if x.length_squared() > 0.000001:
+		x = x.normalized()
+		arm.basis = Basis(x,y,x.cross(y).normalized())
+	else:
+		arm.quaternion = Quaternion(Vector3.UP,y)
 	arm.scale = Vector3(1,axis.length()/0.29,1)
 
 func anatomical_forearm() -> ArrayMesh:
