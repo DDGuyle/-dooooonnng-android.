@@ -30,6 +30,8 @@ var mic_player: AudioStreamPlayer
 var mic_capture: AudioEffectCapture
 var breath_progress := 0.0
 var mic_requested := false
+var breath_hold: float = 0.0
+var mic_bus_index: int = -1
 var rising := false
 var player_health := 100.0
 var enemy_energy := 100.0
@@ -169,7 +171,7 @@ func _ready():
 		panel.add_child(b)
 		match title:
 			"Калибровка": b.pressed.connect(calibrate)
-			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350))
+			"Вибрация": b.pressed.connect(func(): Input.vibrate_handheld(350,1.0))
 			"Микрофон": b.pressed.connect(enable_microphone)
 			"ИИ": b.pressed.connect(func(): ai_enabled = not ai_enabled)
 			"Удар": b.pressed.connect(test_punch)
@@ -440,6 +442,9 @@ func enemy_contact() -> bool:
 		down_clock = 0.0
 		recovery = 0
 		breath_progress = 0.0
+		breath_hold = 0.0
+		if mic_capture != null:
+			mic_capture.clear_buffer()
 		punch_time = -1.0
 	return true
 
@@ -1006,14 +1011,16 @@ func enable_microphone():
 	mic_requested = true
 	AudioServer.add_bus()
 	var bus := AudioServer.bus_count - 1
+	mic_bus_index = bus
 	AudioServer.set_bus_name(bus,"BreathInput")
 	mic_capture = AudioEffectCapture.new()
 	AudioServer.add_bus_effect(bus,mic_capture)
-	AudioServer.set_bus_mute(bus,true)
+	AudioServer.set_bus_volume_db(bus,-80.0)
 	mic_player = AudioStreamPlayer.new()
 	mic_player.stream = AudioStreamMicrophone.new()
 	mic_player.bus = "BreathInput"
 	add_child(mic_player)
+	mic_capture.clear_buffer()
 	mic_player.play()
 func read_breath(delta: float):
 	if mic_capture == null:
@@ -1026,14 +1033,22 @@ func read_breath(delta: float):
 	for frame in frames:
 		power += (frame.x * frame.x + frame.y * frame.y) * 0.5
 	var rms := sqrt(power / float(count))
+	var audio_seconds := float(frames.size())/maxf(AudioServer.get_mix_rate(),1.0)
 	if rms > 0.045:
-		breath_progress += delta * 6.0
+		breath_hold += minf(audio_seconds,0.10)
+	else:
+		breath_hold = 0.0
+	if breath_hold >= 0.20:
+		breath_progress += minf(audio_seconds,0.10) * 6.0
 		while breath_progress >= 1.0:
 			recovery += 1
 			breath_progress -= 1.0
 func _exit_tree():
 	if is_instance_valid(mic_player):
 		mic_player.stop()
+	if mic_bus_index >= 0 and mic_bus_index < AudioServer.bus_count and AudioServer.get_bus_name(mic_bus_index) == "BreathInput":
+		AudioServer.remove_bus(mic_bus_index)
+		mic_bus_index = -1
 	var bus := AudioServer.get_bus_index("BreathInput")
 	if bus >= 0:
 		AudioServer.remove_bus(bus)
