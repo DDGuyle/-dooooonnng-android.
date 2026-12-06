@@ -229,6 +229,8 @@ var tilt_active: bool = false
 var hud_clock: float = 0.0
 var hud_last: String = ""
 
+var hit_camera_kick: float = 0.0
+var hit_camera_side: float = 0.0
 var punch_camera_yaw: float = 0.0
 var punch_camera_roll: float = 0.0
 func motion_gravity() -> Vector3:
@@ -238,6 +240,7 @@ func motion_gravity() -> Vector3:
 	return g
 
 func _process(delta):
+	hit_camera_kick = move_toward(hit_camera_kick,0.0,delta*4.5)
 	update_diagnostics(delta)
 	update_dodge(delta)
 	lock_camera(delta)
@@ -280,7 +283,7 @@ func _process(delta):
 		return
 	if punch_time >= 0.0:
 		punch_time += delta
-		if punch_time >= (0.32 if enemy_feint else 0.58):
+		if punch_time >= (0.32 if enemy_feint else 0.78):
 			punch_time = -1.0
 	if is_instance_valid(skeleton) and not knocked_down:
 		apply_guard()
@@ -405,7 +408,7 @@ func enemy_contact() -> bool:
 	var finish := glove.to_global(Vector3(0,0,-0.035))
 	var start := enemy_previous
 	enemy_previous = finish
-	if punch_time < 0.19 or punch_time > 0.43:
+	if punch_time < 0.25 or punch_time > 0.57:
 		return false
 	var head := camera.global_position+Vector3(0,-0.06,0)
 	var body := camera.global_position+Vector3(0,-0.42,0)
@@ -423,7 +426,9 @@ func enemy_contact() -> bool:
 		return false
 	player_health = maxf(0.0,player_health-(5.0+enemy_energy*0.035+(2.0 if enemy_punch_kind != 0 else 0.0)))
 	play_sound("hit",-2.0,finish)
-	haptic(90)
+	haptic(110)
+	hit_camera_kick = 1.0
+	hit_camera_side = float(punch_side)
 	if player_health <= 0.0:
 		player_down = true
 		player_velocity = Vector3.ZERO
@@ -487,11 +492,14 @@ func apply_guard():
 		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(arm).origin)
 		var extension := 0.0
 		if punch_time >= 0.0 and lateral == float(punch_side):
-			extension = sin(clampf((punch_time-0.10)/0.48,0.0,1.0)*PI)
+			extension = smoothstep(0.20,0.40,punch_time)*(1.0-smoothstep(0.43,0.78,punch_time))
 		if enemy_feint:
 			extension *= 0.35
 		var elbow := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.045,-0.28+extension*0.24,0.11+extension*0.26)
 		var wrist := shoulder + boxer.global_transform.basis * Vector3(-lateral*0.13*(1.0-extension)-lateral*0.07*extension+defensive_bias*(1.0-extension),0.045*(1.0-extension),0.28+extension*0.43)
+		if punch_time >= 0.0 and lateral == float(punch_side):
+			var prep := sin(PI*clampf(punch_time/0.22,0.0,1.0))
+			wrist += boxer.global_basis*Vector3(lateral*prep*(0.17 if enemy_punch_kind == 1 else 0.04),-prep*(0.18 if enemy_punch_kind == 2 else 0.035),-prep*0.13)
 		if extension > 0.0:
 			var basis := boxer.global_transform.basis
 			if enemy_punch_kind == 1:
@@ -500,6 +508,9 @@ func apply_guard():
 			elif enemy_punch_kind == 2:
 				elbow = shoulder+basis*Vector3(lateral*0.08,-0.24-extension*0.05,0.12+extension*0.16)
 				wrist = shoulder+basis*Vector3(-lateral*0.07,-0.02+extension*0.22,0.29+extension*0.16)
+			var target := camera.global_position+Vector3.DOWN*0.07
+			var approach := (target-shoulder).normalized()
+			wrist = wrist.lerp(target-approach*0.10,extension*0.90)
 		aim_bone(arm,fore,elbow)
 		aim_bone(fore,hand,wrist)
 		align_enemy_hand(hand,fore)
@@ -1197,9 +1208,9 @@ func update_body_weight():
 	var shoulder_drive := 0.0
 	var rear := punch_side != opponent_stance
 	if punch_time >= 0.0:
-		hip_drive = sin(PI*clampf(punch_time/0.50,0.0,1.0))
-		drive = sin(PI*clampf((punch_time-0.045)/0.50,0.0,1.0))
-		shoulder_drive = sin(PI*clampf((punch_time-0.085)/0.48,0.0,1.0))
+		hip_drive = sin(PI*clampf(punch_time/0.78,0.0,1.0))
+		drive = sin(PI*clampf((punch_time-0.045)/0.70,0.0,1.0))
+		shoulder_drive = sin(PI*clampf((punch_time-0.085)/0.66,0.0,1.0))
 		if enemy_feint:
 			hip_drive *= 0.35
 			drive *= 0.35
@@ -2207,8 +2218,8 @@ func lock_camera(delta: float):
 		return
 	var yaw := atan2(-direction.x,-direction.z)
 	var pitch := atan2(direction.y,Vector2(direction.x,direction.z).length())
-	camera.rotation.y = yaw+punch_camera_yaw
-	camera.rotation.x = pitch
+	camera.rotation.y = yaw+punch_camera_yaw+hit_camera_side*hit_camera_kick*0.12
+	camera.rotation.x = pitch+hit_camera_kick*0.10
 
 func align_enemy_hand(hand: int, fore: int):
 	var wrist_pose := skeleton.get_bone_global_pose(hand)
