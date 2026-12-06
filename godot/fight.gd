@@ -309,36 +309,19 @@ func _process(delta):
 				gesture_armed = true
 		else:
 			neutral_hold = 0.0
-		if gravity_ready and delta > 0.0:
-			var rate := (gravity-previous_gravity)/maxf(delta,0.008)
-			var angular_speed := Input.get_gyroscope().length()
-			if gesture_armed and angular_speed > 1.8 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
-				if absf(rate.x) > 26.0 and absf(raw.x) > 2.0 and rate.x*raw.x > 0.0:
-					gesture_armed = false
-					dodge_vector = Vector3(signf(raw.x)*0.20,-0.035,0)
-					dodge_time = 0.0
-				elif absf(rate.z) > 26.0 and absf(raw.z) > 2.0 and rate.z*raw.z > 0.0:
-					gesture_armed = false
-					if raw.z > 0.0:
-						dodge_vector = Vector3(0,0.015,0.19)
-						dodge_time = 0.0
-					else:
-						dash_velocity = Vector3(0,0,-0.95)
-						dodge_cooldown = 0.65
-						stamina -= 6.0
-				if dodge_time >= 0.0:
-					dodge_cooldown = 0.65
-					stamina -= 6.0
-		previous_gravity = gravity
-		gravity_ready = true
-		filtered_tilt = filtered_tilt.lerp(raw, 1.0-exp(-delta*4.0))
-		var tilt_size := Vector2(filtered_tilt.x,filtered_tilt.z).length()
-		if tilt_active and tilt_size < 0.85:
-			tilt_active = false
-		elif not tilt_active and tilt_size > 1.35:
-			tilt_active = true
-		lateral = tilt_axis(filtered_tilt.x) if tilt_active else 0.0
-		forward = tilt_axis(-filtered_tilt.z) if tilt_active else 0.0
+		if gesture_armed and Vector2(raw.x,raw.z).length() > 2.0 and dodge_cooldown <= 0.0 and stamina >= 6.0 and dodge_time < 0.0:
+			gesture_armed = false
+			neutral_hold = 0.0
+			if absf(raw.x) > absf(raw.z):
+				dodge_vector = Vector3(signf(raw.x)*0.52,-0.16,0)
+			else:
+				dodge_vector = Vector3(0,-0.18,signf(raw.z)*0.48)
+			dodge_time = 0.0
+			dodge_cooldown = 0.65
+			stamina -= 6.0
+		lateral = 0.0
+		forward = 0.0
+
 	var radial := Vector3(camera.position.x-boxer.position.x,0,camera.position.z-boxer.position.z).normalized() if is_instance_valid(boxer) else Vector3.BACK
 	var tangent := Vector3(radial.z,0,-radial.x)
 	var desired_velocity := tangent*lateral*0.32-radial*forward*0.45
@@ -411,10 +394,10 @@ func update_enemy_gloves():
 		var wrist := skeleton.to_global(skeleton.get_bone_global_pose(idx).origin)
 		var elbow := skeleton.to_global(skeleton.get_bone_global_pose(fore).origin)
 		var direction := (wrist-elbow).normalized()
-		glove.global_position = wrist+direction*0.125
+		glove.global_position = wrist+direction*0.075
 		if direction.length_squared() > 0.001:
 			glove.global_basis = Basis(Quaternion(Vector3.FORWARD,direction))
-		glove.scale = Vector3(1.02,1.02,1.12)
+		glove.scale = Vector3.ONE
 
 func enemy_contact() -> bool:
 	if enemy_feint:
@@ -558,7 +541,7 @@ func create_player_hands():
 		var side := -1.0 if i == 0 else 1.0
 		var glove := glove_model(Color("#c51d29"),side)
 		pivot.add_child(glove)
-		glove.scale = Vector3.ONE * 0.78
+		glove.scale = Vector3.ONE
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = Color("#999999")
 		skin.roughness = 0.86
@@ -766,7 +749,7 @@ func _unhandled_input(event: InputEvent):
 			var start: Vector2 = touches[event.index]
 			touches.erase(event.index)
 			var hand := 0 if start.x < get_viewport().get_visible_rect().size.x * 0.5 else 1
-			if strike[hand] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
+			if strike[0] < 0.0 and strike[1] < 0.0 and stamina >= 8.0 and not knocked_down and player_health > 0.0:
 				var screen := get_viewport().get_visible_rect().size
 				var origin := start / screen
 				var motion: Vector2 = (event.position - start) / screen
@@ -1649,38 +1632,29 @@ func update_crowd(delta: float):
 
 func glove_model(tint: Color, side: float) -> Node3D:
 	var root := Node3D.new()
-	var leather := StandardMaterial3D.new()
-	leather.albedo_color = tint
-	leather.roughness = 0.58
-	var trim := StandardMaterial3D.new()
-	trim.albedo_color = tint.darkened(0.35)
-	trim.roughness = 0.75
-	glove_lobe(root,Vector3(0,0.015,-0.045),Vector3(0.098,0.108,0.126),leather)
-	glove_lobe(root,Vector3(-side*0.064,-0.028,0.005),Vector3(0.047,0.065,0.077),leather)
-	glove_lobe(root,Vector3(0,-0.025,0.065),Vector3(0.077,0.075,0.09),trim)
-	var cuff := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.068
-	mesh.bottom_radius = 0.073
-	mesh.height = 0.085
-	mesh.radial_segments = 20
-	cuff.mesh = mesh
-	cuff.material_override = leather
-	root.add_child(cuff)
-	cuff.rotation.x = PI/2.0
-	cuff.position.z = 0.12
-	var seam := TorusMesh.new()
-	seam.inner_radius = 0.067
-	seam.outer_radius = 0.072
-	seam.rings = 24
-	seam.ring_segments = 8
-	var piping := MeshInstance3D.new()
-	piping.mesh = seam
-	piping.material_override = trim
-	root.add_child(piping)
-	piping.rotation.x = PI/2.0
-	piping.position.z = 0.15
+	var model := preload("res://boxing-glove.glb").instantiate() as Node3D
+	root.add_child(model)
+	model.rotation.x = -PI/2.0
+	model.scale = Vector3(side*0.145,0.145,0.145)
+	model.position.z = -0.025
+	tint_glove(model,tint)
 	return root
+
+func tint_glove(node: Node, tint: Color):
+	if node is MeshInstance3D:
+		var mesh_node := node as MeshInstance3D
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var original := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+			var mat := original.duplicate() as StandardMaterial3D if original != null else StandardMaterial3D.new()
+			mat.albedo_texture = null
+			mat.albedo_color = tint
+			mat.metallic = 0.0
+			mat.roughness = 0.65
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mesh_node.set_surface_override_material(i,mat)
+	for child in node.get_children():
+		tint_glove(child,tint)
+
 func glove_lobe(parent: Node3D,pos: Vector3,radii: Vector3,mat: Material):
 	var part := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
@@ -2104,6 +2078,10 @@ func lock_camera(delta: float):
 	if not is_instance_valid(boxer) or player_down or rising or finished:
 		return
 	var target := boxer.global_position + Vector3.UP*1.35
+	if knocked_down and is_instance_valid(skeleton):
+		var head := bone_index("Head")
+		if head >= 0:
+			target = skeleton.to_global(skeleton.get_bone_global_pose(head).origin)
 	var direction := target-camera.global_position
 	if direction.length_squared() < 0.001:
 		return
