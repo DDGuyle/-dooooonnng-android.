@@ -816,6 +816,8 @@ var combo_recovery: float = 0.0
 
 func update_enemy(delta: float):
 	if clinch or finished or player_down or rising or not ai_enabled or not is_instance_valid(boxer) or knocked_down or player_health <= 0.0:
+		enemy_velocity = Vector3.ZERO
+		stop_gait()
 		combo_remaining = 0
 		counter_delay = -1.0
 		enemy_evade_time = -1.0
@@ -823,8 +825,9 @@ func update_enemy(delta: float):
 		return
 	recent_hands = recent_hands.move_toward(Vector2.ZERO,delta*0.18)
 	defensive_bias = lerpf(defensive_bias,clampf((recent_hands.x-recent_hands.y)*0.018,-0.09,0.09),minf(delta*3.0,1.0))
-	enemy_energy = minf(100.0, enemy_energy + delta * (8.0 if combo_recovery > 0.0 else 5.0))
-	combo_recovery = maxf(0.0,combo_recovery-delta)
+	if punch_time < 0.0 and enemy_evade_time < 0.0:
+		enemy_energy = minf(100.0, enemy_energy + delta * (8.0 if combo_recovery > 0.0 else 5.0))
+		combo_recovery = maxf(0.0,combo_recovery-delta)
 	var offset := camera.global_position - boxer.global_position
 	offset.y = 0.0
 	var distance := offset.length()
@@ -845,6 +848,7 @@ func update_enemy(delta: float):
 				enemy_evade_cooldown = 0.95
 				enemy_energy -= 6.0
 				combo_remaining = 0
+				counter_delay = -1.0
 	if enemy_evade_time >= 0.0:
 		enemy_evade_time += delta
 		enemy_evade_offset = enemy_evade_vector*sin(PI*clampf(enemy_evade_time/0.46,0.0,1.0))
@@ -867,10 +871,11 @@ func update_enemy(delta: float):
 		counter_delay -= delta
 		if counter_delay <= 0.0:
 			counter_delay = -1.0
-			if distance < 0.95 and enemy_energy >= 18.0 and combo_recovery <= 0.0:
+			if distance < 0.95 and enemy_energy >= 18.0 and combo_recovery <= 0.0 and combo_remaining == 0:
 				enemy_energy -= 12.0
 				test_punch()
 				ai_wait = 0.9
+				combo_recovery = 0.45
 				return
 	var desired := Vector3.ZERO
 	if enemy_energy < 22.0 or combo_recovery > 0.0:
