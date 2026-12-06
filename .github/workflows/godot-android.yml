@@ -41,7 +41,8 @@ jobs:
       - name: Generate reduced skinned boxer mesh
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy
+          blender -b --python-expr "import numpy; print(numpy.__version__)" --python-exit-code 1
           cat > /tmp/reduce_boxer.py <<'PY'
           import bpy, os
           bpy.ops.wm.read_factory_settings(use_empty=True)
