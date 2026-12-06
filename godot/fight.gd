@@ -121,6 +121,7 @@ func _ready():
 			for end in [-1.0,1.0]:
 				ring_cylinder(Vector3(side,y,end*2.83),Vector3(side,y,end*3.04),0.035,Color("#777777"))
 				ring_cylinder(Vector3(end*2.83,y,side),Vector3(end*3.04,y,side),0.035,Color("#777777"))
+	batch_static_arena()
 	camera = Camera3D.new()
 	camera.position = Vector3(0,1.65,2.1)
 	camera.fov = 85
@@ -1787,3 +1788,38 @@ func update_crowd_batches():
 		for i in range(parts.size()):
 			var part := parts[i] as MeshInstance3D
 			batch.multimesh.set_instance_transform(i,inverse*part.global_transform)
+
+func batch_static_arena():
+	var groups: Dictionary = {}
+	for child in get_children():
+		if not child is MeshInstance3D:
+			continue
+		var part := child as MeshInstance3D
+		var mat := part.material_override as StandardMaterial3D
+		if mat == null or part.mesh == null:
+			continue
+		var key := str(mat.albedo_color)+":"+str(mat.roughness)+":"+str(part.cast_shadow)
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(part)
+	for key in groups:
+		var parts: Array = groups[key]
+		if parts.size() < 2:
+			continue
+		var first := parts[0] as MeshInstance3D
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for node in parts:
+			var part := node as MeshInstance3D
+			var source := ArrayMesh.new()
+			for i in range(part.mesh.get_surface_count()):
+				source.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,part.mesh.surface_get_arrays(i))
+				surface.append_from(source,i,global_transform.affine_inverse()*part.global_transform)
+		var merged := MeshInstance3D.new()
+		merged.mesh = surface.commit()
+		merged.material_override = first.material_override
+		merged.cast_shadow = first.cast_shadow
+		add_child(merged)
+		for node in parts:
+			remove_child(node)
+			node.queue_free()
