@@ -588,6 +588,9 @@ var player_twist: float = 0.0
 var player_drive: float = 0.0
 var player_step_phase: float = 0.0
 
+var blocked_return: Array[float] = [-1.0,-1.0]
+var blocked_position: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+
 func update_player_hands(delta: float):
 	var twist_target := 0.0
 	var drive_target := 0.0
@@ -642,6 +645,12 @@ func update_player_hands(delta: float):
 		if strike[i] >= 0.0:
 			yaw_target += side*reach*(0.12 if hooks[i] else 0.055)
 			roll_target += side*reach*0.085 if hooks[i] else 0.0
+		if blocked_return[i] >= 0.0:
+			blocked_return[i] += delta
+			pos = blocked_position[i].lerp(guard_pos,smoothstep(0.0,0.18,blocked_return[i]))
+			if blocked_return[i] >= 0.18:
+				blocked_return[i] = -1.0
+				strike[i] = -1.0
 		var shoulder_drive := reach*(0.035 if lead else 0.075)
 		var shoulder_turn := side*reach*(0.10 if lead else 0.22)
 		if hooks[i]:
@@ -698,7 +707,13 @@ func update_player_hands(delta: float):
 		position_forearm(camera.get_node("PlayerForearm"+str(i)) as MeshInstance3D,elbow,wrist,fists[i].transform.basis.x)
 		position_forearm(camera.get_node("PlayerUpperArm"+str(i)) as MeshInstance3D,shoulder,elbow)
 		if phase >= 0.25 and phase <= 0.72 and not landed[i]:
-			landed[i] = register_hit(i,previous,fists[i].to_global(Vector3(0,0,-0.035)))
+			var finish := fists[i].to_global(Vector3(0,0,-0.035))
+			landed[i] = register_hit(i,previous,finish)
+			if blocked_contact >= 0.0:
+				fists[i].global_position += previous.lerp(finish,blocked_contact)-finish
+				blocked_position[i] = fists[i].position
+				blocked_return[i] = 0.0
+				strike[i] = duration*0.56
 
 	punch_camera_yaw = lerpf(punch_camera_yaw,yaw_target,1.0-exp(-delta*20.0))
 	punch_camera_roll = lerpf(punch_camera_roll,roll_target,1.0-exp(-delta*20.0))
@@ -870,7 +885,10 @@ func segment_hits(start: Vector3, finish: Vector3, center: Vector3, radius: floa
 	var closest := Geometry3D.get_closest_point_to_segment(center,start,finish)
 	return closest.distance_squared_to(center) <= radius*radius
 
+var blocked_contact: float = -1.0
+
 func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
+	blocked_contact = -1.0
 	if not is_instance_valid(boxer) or knocked_down or finished or player_down:
 		return false
 	var zone := 0
@@ -882,12 +900,13 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 	var head_t := contact_fraction(start,finish,head,0.19)
 	var body_t := minf(contact_fraction(start,finish,boxer.to_global(Vector3(0,1.25,0.06))+enemy_evade_offset,0.29),contact_fraction(start,finish,boxer.to_global(Vector3(0,1.02,0.04))+enemy_evade_offset,0.25))
 	var block_t := INF
-	if guard and is_instance_valid(skeleton):
-		for side in ["Left","Right"]:
-			var idx := bone_index(str(side)+"Hand")
-			if idx >= 0:
-				block_t = minf(block_t,contact_fraction(start,finish,skeleton.to_global(skeleton.get_bone_global_pose(idx).origin),0.17))
+	if not clinch:
+		for key in enemy_gloves:
+			var glove: Node3D = enemy_gloves[key]
+			if is_instance_valid(glove):
+				block_t = minf(block_t,contact_fraction(start,finish,glove.to_global(Vector3(0,0,-0.035)),0.14))
 	if block_t < INF and block_t <= minf(head_t,body_t):
+		blocked_contact = block_t
 		play_sound("body",-10.0,start.lerp(finish,block_t))
 		haptic(25)
 		return true
