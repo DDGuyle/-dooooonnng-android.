@@ -833,7 +833,7 @@ func register_hit(hand: int, start: Vector3, finish: Vector3) -> bool:
 	health = maxf(0.0, health - damage)
 	reaction = 1.0
 	crowd_excitement = 1.0
-	play_sound("body" if zone == 2 else "hit", -5.0, boxer.global_position)
+	play_sound("body" if zone == 2 else "hit", -2.0, start.lerp(finish,minf(head_t,body_t)))
 	Input.vibrate_handheld(60)
 	if health <= 0.0:
 		knocked_down = true
@@ -1471,6 +1471,7 @@ func create_sound_pool():
 	for i in range(16):
 		var source := AudioStreamPlayer3D.new()
 		source.max_distance = 12.0
+		source.unit_size = 2.0
 		source.bus = "RingAcoustics"
 		add_child(source)
 		sound_pool.append(source)
@@ -1501,29 +1502,57 @@ func play_sound(kind: String, volume: float, location: Vector3):
 	sound_priorities[slot] = priority
 	source.play()
 
+var audio_positions_ready: bool = false
+var audio_player_last: Vector3
+var audio_enemy_last: Vector3
+var audio_player_stride: float = 0.0
+var audio_enemy_stride: float = 0.0
+var personal_breath: AudioStreamPlayer
+
 func update_sounds(delta: float):
 	for source in crowd_audio:
-		source.volume_db = lerpf(source.volume_db,-30.0+minf(crowd_excitement,2.0)*5.0,minf(delta*3.0,1.0))
-	if finished:
+		source.volume_db = lerpf(source.volume_db,-20.0+minf(crowd_excitement,2.0)*4.0,minf(delta*3.0,1.0))
+	if finished or not is_instance_valid(boxer):
+		audio_positions_ready = false
 		return
-	step_clock -= delta
-	breath_clock -= delta
-	var speed := player_velocity.length()
-	if speed > 0.12 and step_clock <= 0.0 and not player_down and not rising and not clinch:
-		step_clock = clampf(0.5 / speed,0.35,0.85)
-		play_sound("step" if speed > 0.35 else "shuffle",-13.0,camera.global_position-Vector3.UP*1.5)
-	enemy_step_clock -= delta
+	var p := camera.global_position
+	var e := boxer.global_position
+	if not audio_positions_ready:
+		audio_player_last = p
+		audio_enemy_last = e
+		audio_positions_ready = true
+	var pd := Vector2(p.x-audio_player_last.x,p.z-audio_player_last.z).length()
+	var ed := Vector2(e.x-audio_enemy_last.x,e.z-audio_enemy_last.z).length()
+	audio_player_last = p
+	audio_enemy_last = e
+	if not player_down and not rising and not clinch and player_velocity.length() > 0.10 and dodge_time < 0.0:
+		audio_player_stride += pd
+		if audio_player_stride >= 0.24:
+			audio_player_stride = 0.0
+			play_sound("step" if player_velocity.length() > 0.35 else "shuffle",-9.0,p-Vector3.UP*1.5)
+	else:
+		audio_player_stride = 0.0
+	if not knocked_down and not clinch and enemy_velocity.length() > 0.10:
+		audio_enemy_stride += ed
+		if audio_enemy_stride >= 0.24:
+			audio_enemy_stride = 0.0
+			play_sound("step" if enemy_velocity.length() > 0.35 else "shuffle",-12.0,e)
+	else:
+		audio_enemy_stride = 0.0
 	enemy_breath_clock -= delta
-	if is_instance_valid(boxer) and not knocked_down:
-		if enemy_velocity.length() > 0.12 and enemy_step_clock <= 0.0 and not clinch:
-			enemy_step_clock = clampf(0.42/enemy_velocity.length(),0.32,0.85)
-			play_sound("step" if enemy_velocity.length() > 0.35 else "shuffle",-15.0,boxer.global_position)
-		if enemy_breath_clock <= 0.0:
-			enemy_breath_clock = lerpf(1.0,3.2,clampf(enemy_energy/100.0,0.0,1.0))
-			play_sound("breath",lerpf(-12.0,-27.0,clampf(enemy_energy/100.0,0.0,1.0)),boxer.global_position+Vector3.UP*1.6)
-	if breath_clock <= 0.0 and is_instance_valid(camera):
-		breath_clock = lerpf(0.9,3.0,stamina / 100.0)
-		play_sound("breath",lerpf(-9.0,-25.0,stamina / 100.0),camera.global_position)
+	breath_clock -= delta
+	if not knocked_down and enemy_breath_clock <= 0.0:
+		enemy_breath_clock = lerpf(1.0,3.2,clampf(enemy_energy/100.0,0.0,1.0))
+		play_sound("breath",lerpf(-5.0,-15.0,clampf(enemy_energy/100.0,0.0,1.0)),e+Vector3.UP*1.6)
+	if breath_clock <= 0.0:
+		breath_clock = lerpf(0.9,3.0,stamina/100.0)
+		if not is_instance_valid(personal_breath):
+			personal_breath = AudioStreamPlayer.new()
+			personal_breath.stream = sound_bank["breath"]
+			add_child(personal_breath)
+		personal_breath.volume_db = lerpf(-4.0,-14.0,stamina/100.0)
+		personal_breath.pitch_scale = randf_range(0.88,1.08)
+		personal_breath.play()
 
 func create_crowd():
 	var head_mesh := SphereMesh.new()
