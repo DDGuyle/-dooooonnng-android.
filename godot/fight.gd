@@ -412,10 +412,10 @@ func update_enemy_gloves():
 		var wrist := skeleton.to_global(skeleton.get_bone_global_pose(idx).origin)
 		var elbow := skeleton.to_global(skeleton.get_bone_global_pose(fore).origin)
 		var direction := (wrist-elbow).normalized()
-		glove.global_position = wrist+direction*0.075
+		glove.global_position = wrist+direction*0.125
 		if direction.length_squared() > 0.001:
 			glove.global_basis = Basis(Quaternion(Vector3.FORWARD,direction))
-		glove.scale = Vector3.ONE*0.85
+		glove.scale = Vector3(1.02,1.02,1.12)
 
 func enemy_contact() -> bool:
 	if enemy_feint:
@@ -524,6 +524,8 @@ func apply_guard():
 				wrist = shoulder+basis*Vector3(-lateral*0.07,-0.02+extension*0.22,0.29+extension*0.16)
 		aim_bone(arm,fore,elbow)
 		aim_bone(fore,hand,wrist)
+		align_enemy_hand(hand,fore)
+		curl_enemy_fingers(hand)
 
 func test_punch():
 	if clinch:
@@ -2052,3 +2054,49 @@ func lock_camera(delta: float):
 	var pitch := atan2(direction.y,Vector2(direction.x,direction.z).length())
 	camera.rotation.y = yaw
 	camera.rotation.x = pitch
+
+func align_enemy_hand(hand: int, fore: int):
+	var wrist_pose := skeleton.get_bone_global_pose(hand)
+	var elbow_pose := skeleton.get_bone_global_pose(fore)
+	var axis := (wrist_pose.origin-elbow_pose.origin).normalized()
+	var children := skeleton.get_bone_children(hand)
+	if children.is_empty() or axis.length_squared() < 0.001:
+		return
+	var center := Vector3.ZERO
+	var count := 0
+	for child in children:
+		if "thumb" in skeleton.get_bone_name(child).to_lower():
+			continue
+		center += skeleton.get_bone_global_pose(child).origin
+		count += 1
+	if count == 0:
+		return
+	var current := (center/float(count)-wrist_pose.origin).normalized()
+	if current.length_squared() < 0.001:
+		return
+	var correction := Quaternion(current,axis)
+	var parent_basis := elbow_pose.basis.orthonormalized()
+	skeleton.set_bone_pose_rotation(hand,(parent_basis.inverse()*Basis(correction)*wrist_pose.basis.orthonormalized()).get_rotation_quaternion())
+	skeleton.force_update_bone_children_transforms(hand)
+
+func curl_enemy_fingers(hand: int):
+	for child in skeleton.get_bone_children(hand):
+		var name := skeleton.get_bone_name(child).to_lower()
+		if not ("index" in name or "middle" in name or "ring" in name or "pinky" in name or "little" in name):
+			continue
+		var joint: int = child
+		for segment in range(3):
+			var descendants := skeleton.get_bone_children(joint)
+			if descendants.is_empty():
+				break
+			var next: int = descendants[0]
+			var pose := skeleton.get_bone_global_pose(joint)
+			var direction := (skeleton.get_bone_global_pose(next).origin-pose.origin).normalized()
+			var palm := skeleton.get_bone_global_pose(hand).origin
+			var toward := (palm-pose.origin).normalized()
+			var bend := direction.cross(toward)
+			if bend.length_squared() > 0.001:
+				var local_axis := pose.basis.orthonormalized().inverse()*bend.normalized()
+				skeleton.set_bone_pose_rotation(joint,skeleton.get_bone_rest(joint).basis.get_rotation_quaternion()*Quaternion(local_axis,0.65))
+				skeleton.force_update_bone_children_transforms(joint)
+			joint = next
