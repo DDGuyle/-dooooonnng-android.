@@ -76,6 +76,7 @@ var perf_worst_ms: float = 0.0
 
 func _ready():
 	init_sounds()
+	create_sound_pool()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
 	touch_mode = int(cfg.get_value("controls","mode",0)) == 1
@@ -1283,21 +1284,41 @@ func init_sounds():
 		stream.mix_rate = 22050
 		stream.data = data
 		sound_bank[kind] = stream
+var sound_pool: Array[AudioStreamPlayer3D] = []
+var sound_priorities: Array[int] = []
+
+func create_sound_pool():
+	for i in range(16):
+		var source := AudioStreamPlayer3D.new()
+		source.max_distance = 12.0
+		add_child(source)
+		sound_pool.append(source)
+		sound_priorities.append(0)
+
 func play_sound(kind: String, volume: float, location: Vector3):
 	if not sound_bank.has(kind):
 		return
-	var source := AudioStreamPlayer3D.new()
+	var priority := 2 if kind == "hit" or kind == "body" else 1
+	var slot := -1
+	for i in range(sound_pool.size()):
+		if not sound_pool[i].playing:
+			slot = i
+			break
+	if slot < 0:
+		for i in range(sound_pool.size()):
+			if sound_priorities[i] < priority:
+				slot = i
+				break
+	if slot < 0:
+		return
+	var source := sound_pool[slot]
+	source.stop()
 	source.stream = sound_bank[kind]
 	source.volume_db = volume
 	source.pitch_scale = randf_range(0.9,1.1)
-	source.max_distance = 12.0
-	add_child(source)
 	source.global_position = location
-	source.finished.connect(source.queue_free)
+	sound_priorities[slot] = priority
 	source.play()
-var crowd_audio: Array[AudioStreamPlayer3D] = []
-var enemy_breath_clock: float = 0.0
-var enemy_step_clock: float = 0.0
 
 func update_sounds(delta: float):
 	for source in crowd_audio:
