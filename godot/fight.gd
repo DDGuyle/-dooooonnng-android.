@@ -1477,6 +1477,7 @@ func create_arena_lighting():
 	fill.light_energy = 0.26
 	add_child(fill)
 func create_arena_shell():
+	create_club_details()
 	box(Vector3(0,-0.36,0),Vector3(15,0.3,15),Color("#171717"))
 	box(Vector3(0,3.0,-7.2),Vector3(15,6,0.2),Color("#202020"))
 	box(Vector3(0,3.0,7.2),Vector3(15,6,0.2),Color("#202020"))
@@ -1635,3 +1636,35 @@ void fragment() {
 	instance.material_override = mat
 	add_child(instance)
 	instance.position = Vector3(0,-0.16,0)
+
+func create_club_details():
+	var steel := Color("#343434")
+	for z in [-3.6,0.0,3.6]:
+		box(Vector3(0,5.25,z),Vector3(14,0.12,0.12),steel)
+		box(Vector3(0,5.85,z),Vector3(14,0.12,0.12),steel)
+		for j in range(10):
+			var x := -7.0+float(j)*1.4
+			var a := Vector3(x,5.25 if j%2==0 else 5.85,z)
+			var b := Vector3(x+1.4,5.85 if j%2==0 else 5.25,z)
+			ring_cylinder(a,b,0.045,steel)
+	for side in range(4):
+		var angle := float(side)*PI/2.0
+		for tier in range(1 if graphics_quality == 0 else 2):
+			var depth := 4.1+float(tier)*0.85
+			var height := 0.18+float(tier)*0.42
+			var platform := MeshInstance3D.new()
+			var shape := BoxMesh.new()
+			shape.size = Vector3(6.7,height,0.84)
+			platform.mesh = shape
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color("#252525")
+			platform.material_override = mat
+			add_child(platform)
+			platform.position = Vector3(0,height*0.5-0.21,depth).rotated(Vector3.UP,angle)
+			platform.rotation.y = angle
+		for x in [-3.3,3.3]:
+			ring_cylinder(Vector3(x,0,3.65).rotated(Vector3.UP,angle),Vector3(x,0.85,3.65).rotated(Vector3.UP,angle),0.035,steel)
+		ring_cylinder(Vector3(-3.3,0.85,3.65).rotated(Vector3.UP,angle),Vector3(3.3,0.85,3.65).rotated(Vector3.UP,angle),0.035,steel)
+		ring_cylinder(Vector3(-6.7,4.65,6.6).rotated(Vector3.UP,angle),Vector3(6.7,4.65,6.6).rotated(Vector3.UP,angle),0.24,Color("#3b3b3b"))
+		for x in [-4.5,0.0,4.5]:
+			ring_cylinder(Vector3(x-0.045,4.65,6.6).rotated(Vector3.UP,angle),Vector3(x+0.045,4.65,6.6).rotated(Vector3.UP,angle),0.26,steel)
